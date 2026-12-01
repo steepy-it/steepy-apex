@@ -194,6 +194,8 @@ test('manifest writes pin the typed manifest family and reject conveniences, ali
     'task-2-implement-1.json',
     'task-2-review-4.json',
     'final-review.json',
+    'final-review-2.json',
+    'security-review-1.json',
   ]) {
     const result = writeContextManifest(manifest, { repoRoot, manifestPath: ctx(name) });
     assert.equal(result.path, ctx(name), name);
@@ -210,6 +212,7 @@ test('manifest writes pin the typed manifest family and reject conveniences, ali
     'task-1-implementer.json',
     'task-1-implement-0.json',
     'final-review.json.bak',
+    'security-review-0.json',
     'phase-1-attempt-1.raw.jsonl',
   ]) {
     assert.throws(() => writeContextManifest(manifest, { repoRoot, manifestPath: ctx(name) }), /work path/u, name);
