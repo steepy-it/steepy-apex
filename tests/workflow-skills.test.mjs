@@ -426,15 +426,15 @@ test('implement: the fix-round cap sits in the compaction-safe head and parks a 
   assert.match(cap, /In autopilot the user restarts by resuming the run: when a new\s+attempt finds the loop still parked — its latest parked line comes from an earlier attempt and no\s+restart line follows it — record the restart/,
     'a parked autopilot loop is restartable through a resume, once per park');
   assert.match(readFileSync(join(skillsDir, 'implement', 'autopilot-protocol.md'), 'utf8'),
-    /Both fix loops obey the fix-round cap in `SKILL\.md`;\s+a loop that reaches the cap ends with the correlated `BLOCKED` marker/,
+    /All three fix loops obey the fix-round cap in `SKILL\.md`;\s+a loop that reaches the cap ends with the correlated `BLOCKED` marker/,
     'the autopilot protocol, which takes precedence for its steps, must defer to the cap');
   assert.match(readFileSync(join(skillsDir, 'implement', 'autopilot-protocol.md'), 'utf8'),
     /A human restarts it by resuming the run/);
   assert.match(sectionBetween(head, '## Execution discipline', '## Checklist'), /fix loop parked by the fix-round cap/,
     'a parked fix loop must be one of the only reasons to stop mid-run');
   const loop = skillText('implement');
-  assert.equal(loop.match(/re-review until \*\*Status: Approved\*\*,\s+within the fix-round cap in `SKILL\.md`/g)?.length, 2,
-    'both fix loops must point back to the cap');
+  assert.equal(loop.match(/re-review until \*\*Status: Approved\*\*,\s+within the fix-round cap in `SKILL\.md`/g)?.length, 3,
+    'the task, security and whole-branch fix loops must each point back to the cap');
 });
 
 test('implement: hands off to review with the exact minimal review capability', () => {
@@ -546,13 +546,14 @@ test('Gear 2 terminates in implement after surface tests and validate-hub, witho
 test('implement: autopilot creates every task-role manifest with strict CLI args and deterministic paths before dispatch', () => {
   const text = readFileSync(join(skillsDir, 'implement', 'autopilot-protocol.md'), 'utf8');
   assert.match(text, /node <engine-root>\/scripts\/autopilot-context\.mjs/);
-  for (const role of ['implementer', 'task-reviewer', 'fix', 'final-review']) {
+  for (const role of ['implementer', 'task-reviewer', 'fix', 'security-review', 'final-review']) {
     assert.match(text, new RegExp(`--role ${role}\\b`), `must invoke the context CLI for ${role}`);
   }
   for (const path of [
     'task-N-implement.json',
     'task-N-review-<iteration>.json',
     'task-N-fix-<iteration>.json',
+    'security-review-<iteration>.json',
     'final-review-<iteration>.json',
   ]) {
     assert.ok(text.includes(path), `must define deterministic manifest path ${path}`);
@@ -2195,8 +2196,8 @@ test('plan: ceremony scales by gear, Step 6 human gate gated to gear 3', () => {
 test('implement: ceremony scales by gear, task + whole-branch reviewers gated to gear 3, refuses gear-3 entry with no upstream artifact', () => {
   const text = skillText('implement');
   assert.match(text, /Gear 1[\s\S]{0,300}not an implement entry/i, 'gear 1 is not an implement entry point');
-  assert.match(text, /Gear 2[\s\S]{0,400}skip the\s+Step 3\.4 task reviewer and the Step 4 whole-branch review/i,
-    'gear 2 must skip both the Step 3.4 task reviewer and the Step 4 whole-branch review');
+  assert.match(text, /Gear 2[\s\S]{0,400}skip the\s+Step 3\.4 task reviewer and the Step 4 security and\s+whole-branch reviews/i,
+    'gear 2 must skip the Step 3.4 task reviewer and the Step 4 security and whole-branch reviews');
   assert.match(text, /Gear-3 refuse rule[\s\S]{0,300}refuse[\s\S]{0,200}upstream workflow chain/i,
     'gear-3 entry with no upstream artifact must be refused and bounced to the upstream workflow chain');
   const step3 = sectionBetween(text, '### Step 3', '### Step 4');
@@ -2746,4 +2747,108 @@ test('implement checklist runs the dependency scan and security review before th
     /After the last task \(gear 3 only\): dependency scan \+ security review \(`security-review-prompt\.md`\) → fix loop → whole-branch review \(`final-review-prompt\.md`\) → fix loop; rerun the security review after a final fix that touches dependencies or checklist-category code \(Step 4\)/
   );
   assert.doesNotMatch(skill, /After the last task: whole-branch review/);
+});
+
+// Step 4 of implement: dependency scan, security review and its fix loop. The locks read the
+// owning files directly, never the whole skill, because the SKILL.md checklist already names
+// the security review and would satisfy a whole-skill match on its own.
+const implementFile = (file) => readFileSync(join(skillsDir, 'implement', file), 'utf8');
+const flat = (text) => text.replace(/\s+/g, ' ');
+const SCAN_COMMAND = 'node <engine-root>/scripts/dependency-scan.mjs scan --repo-root . --base <branch-base> --output .apex/work/tasks/<plan-basename>/dependency-scan.md';
+const implementStep4 = () => sectionBetween(implementFile('task-loop.md'), '### Step 4', null);
+
+test('implement Step 4 runs the dependency scan and the security review loop before the whole-branch review', () => {
+  const step4 = implementStep4();
+  assert.match(step4, /^### Step 4 — Security review and whole-branch review$/m);
+  assert.match(step4, /\*\*Gear 3 only\*\*/);
+  assert.ok(step4.includes(SCAN_COMMAND), 'Step 4 must carry the exact dependency scan command');
+  const order = ['branch-diff.txt', 'success-criteria.md', SCAN_COMMAND, 'Unverified ecosystems accepted',
+    'security-review-prompt.md', 'security-review-issues.md', 'final-review-prompt.md', 'rerun after final fix round'];
+  const at = order.map((marker) => step4.indexOf(marker));
+  at.forEach((index, i) => assert.ok(index !== -1, `Step 4 must name ${order[i]}`));
+  for (let i = 1; i < at.length; i += 1) assert.ok(at[i - 1] < at[i], `Step 4 must name ${order[i - 1]} before ${order[i]}`);
+  const text = flat(step4);
+  assert.match(text, /`<branch-base>` is the commit `branch-diff\.txt` was taken against/);
+  assert.match(text, /Exit 1 [^.]*stops the run like any deterministic gate/);
+  assert.match(text, /Pass on only the receipt; never read the scan artifact into the orchestrator/);
+  assert.match(text, /fresh reviewer subagent using `security-review-prompt\.md` at `most-capable`/);
+  assert.match(text, /autopilot[^.]*`context\/security-review-<iteration>\.json` per `autopilot-protocol\.md`/i);
+  assert.match(text, /manual drive, pass the diff, the scan and `\.apex\/security\.md` \(when present\) directly and record the no-manifest degradation/i);
+  assert.match(text, /no task tool[^.]*dedicated pass over the same inputs[^.]*degradation in the ledger/i);
+  assert.match(text, /On \*\*Issues Found\*\*, make one fix dispatch carrying `security-review-issues\.md` through the responsible task's fix manifest/);
+  assert.match(text, /refresh any task approval the fix made obsolete, recapture the diff, rerun the scan and re-review until \*\*Status: Approved\*\*, within the fix-round cap in `SKILL\.md`/i);
+  assert.match(text, /On security approval, recapture the aggregate diff and dispatch a fresh reviewer subagent using `final-review-prompt\.md`/);
+});
+
+test('implement Step 4 asks about unverified ecosystems once, in manual drive only, and never installs a tool', () => {
+  const text = flat(implementStep4());
+  assert.match(text, /\(manual drive only\)\.\*\* If the receipt's `unverified` list names an ecosystem that the source spec's `- \*\*Unverified ecosystems accepted:\*\*` line does not, ask once: install and recheck, proceed without, or stop\./);
+  assert.match(text, /read only that line from the on-demand `source-spec` and record the reason in the ledger; an absent line means `none`/);
+  assert.match(text, /On proceed, append `Security review: unverified ecosystems accepted: <list>` to the ledger/);
+  assert.match(text, /Never install a tool yourself unless the user explicitly asks/);
+  assert.match(text, /Autopilot asks nothing/);
+});
+
+test('implement Step 4 decides after each final fix whether the security review reruns', () => {
+  const text = flat(implementStep4());
+  assert.match(text, /After a `final-review` fix and before the final re-review: when the fix changes a dependency manifest or lockfile, or touches code in a checklist category of `security-review-prompt\.md`, rerun items 1–5 and append `Security review: rerun after final fix round <R> \(<reason>\)` to the ledger; otherwise append `Security review: kept after final fix round <R> \(<reason>\)`/);
+  assert.match(text, /A rerun is not a fix round; its own fixes count against the security cap/);
+});
+
+test('implement artifact-first protocol names the security artifacts and gates the security reviewer', () => {
+  const protocol = flat(sectionBetween(implementFile('task-loop.md'), '#### Artifact-first child protocol', '### Multi-task'));
+  assert.match(protocol, /The security reviewer writes `security-review\.md` and, on issues, `security-review-issues\.md`; a security fix receives that issue artifact through a task-local fix manifest for the responsible task/);
+  assert.match(protocol, /before every task, security or whole-branch reviewer dispatch, read and follow `reviewer-recovery\.md`/);
+  assert.match(protocol, /Bind task, security and final receipt references in the result index/);
+});
+
+test('implement fix-round cap covers the security loop between the task and whole-branch lines', () => {
+  const cap = flat(sectionBetween(skillHead('implement'), '## Fix-round cap', '## Procedure'));
+  assert.match(cap, /each task's loop \(Step 3\), the security loop and the whole-branch loop \(Step 4\)/);
+  assert.match(cap, /`Task N: fix round <R> \(model: <tier>\)` — or `Security review: fix round <R> \(model: <tier>\)` or `Final review: fix round <R> \(model: <tier>\)` —/);
+  assert.match(cap, /For the security and whole-branch loops, use the tier of the owning task the fix is dispatched under/);
+  assert.match(cap, /`Task N: fix loop parked by the fix-round cap` — or `Security review: fix loop parked by the fix-round cap` or `Final review: fix loop parked by the fix-round cap` —/);
+  assert.match(cap, /\(`task-N-issues\.md`, `security-review-issues\.md` or `final-review-issues\.md`\)/);
+  assert.match(cap, /reason `fix-round cap: Task N` \(or `fix-round cap: security review` or `fix-round cap: final review`\)/);
+  assert.match(cap, /`Task N: fix loop restarted by user \(<reason>\)` — or `Security review: fix loop restarted by user \(<reason>\)` or `Final review: fix loop restarted by user \(<reason>\)` —/);
+});
+
+test('implement ceremony skips the security review in gear 2 and always runs it in gear 3', () => {
+  const ceremony = flat(sectionBetween(implementFile('entry.md'), '### Ceremony by gear', '### Step 1'));
+  assert.match(ceremony, /\*\*Gear 2\*\*:[^*]*\*\*skip the Step 3\.4 task reviewer and the Step 4 security and whole-branch reviews\*\*/);
+  assert.match(ceremony, /\*\*Gear 3\*\*: run the full loop — the security review and the whole-branch review always/);
+});
+
+test('implement autopilot protocol gates the security reviewer and builds its manifests', () => {
+  const protocol = implementFile('autopilot-protocol.md');
+  const step3 = flat(sectionBetween(protocol, '## Step 3', '## Step 4'));
+  assert.match(step3, /This deterministic gate also applies to the Step-4 security and whole-branch reviewers/);
+  assert.match(step3, /A security or whole-branch fix uses both the same-task previous execution and latest global parent execution/);
+  const step4 = sectionBetween(protocol, '## Step 4', '## Step 5');
+  assert.ok(step4.includes(SCAN_COMMAND), 'autopilot Step 4 must carry the same scan command as task-loop.md');
+  assert.match(flat(step4), /Do not ask the unverified-ecosystem question/);
+  assert.match(flat(step4), /`security-review-<iteration>\.json`/);
+  const local = sectionBetween(protocol, '## Task-local manifest protocol', null);
+  assert.match(flat(local), /Before \*\*every\*\* implementer, task-reviewer, fix, security-review, or final-review dispatch/);
+  assert.match(local, /^- security reviewer: `security-review-<iteration>\.json`;$/m);
+  assert.equal(local.split('\n').find((line) => line.includes('--role security-review')),
+    'node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role security-review --run-id <supplied-run-id> --task-result-protocol 2 --model-tier most-capable --branch-diff .apex/work/tasks/<plan-basename>/branch-diff.txt --dependency-scan .apex/work/tasks/<plan-basename>/dependency-scan.md [--security-rules .apex/security.md] --artifact-output .apex/work/tasks/<plan-basename>/security-review.md --artifact-output .apex/work/tasks/<plan-basename>/security-review-issues.md --output .apex/work/tasks/<plan-basename>/context/security-review-<iteration>.json');
+  assert.match(flat(local), /Pass `--security-rules \.apex\/security\.md` only when that file exists/);
+  assert.match(flat(local), /security reviewer `required`: aggregate branch diff \+ dependency scan report \+ `\.apex\/security\.md` when present; no standard/);
+  assert.match(flat(local), /For a security finding, the one responsible task's fix command uses `--issue \.apex\/work\/tasks\/<plan-basename>\/security-review-issues\.md` and the current aggregate branch diff as `--task-diff`/);
+});
+
+test('reviewer recovery gates the security review and binds it before the final review', () => {
+  const recovery = implementFile('reviewer-recovery.md');
+  const text = flat(recovery);
+  assert.match(text, /This protocol applies to task, security and whole-branch reviewers/);
+  assert.match(text, /Select `task-N` \(task reviewer\), `security` \(security review\) or `final` \(whole branch\)/);
+  assert.ok(recovery.includes('--task <N|security|final>'), 'the begin command must name the three scopes');
+  assert.match(text, /For a security review add `--scan <exact-dependency-scan-path>`/);
+  assert.match(text, /begin refuses a scan that does not match the current source/);
+  assert.match(text, /A security review takes no `--execution`, `--plan` or `--task-result-index`/);
+  assert.match(text, /After an accepted security APPROVED receipt, register `Reviewer gate security: <exact-state-prefix>` before the final-review dispatch/);
+  assert.match(text, /after a rerun, with `--previous-state <exact-old-prefix>`/);
+  assert.match(text, /A rerun uses the next security iteration/);
+  assert.match(text, /Final `begin` and `verify-handoff` refuse a missing or unapproved security gate, a changed scan or report, and dependency files that changed after the bound scan/);
 });
