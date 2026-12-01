@@ -28,7 +28,7 @@ Keep between-task updates brief: which task finished and what comes next (e.g. "
 - [ ] Verify the Gear-3 task-result handoff parses before claiming completion; close Gear 2 locally after its deterministic gates (Step 5)
 - [ ] Pre-flight: scan the accepted spec or plan once for internal conflicts, batching only plan-backed conflicts to the user (Step 2.5)
 - [ ] Per task (sequential): brief → dispatch `<surface>-agent` (`implementer-prompt.md`) → diff → review (`task-reviewer-prompt.md`, gear 3 + non-mechanical only) → fix loop → mark complete
-- [ ] After the last task: whole-branch review (`final-review-prompt.md`, gear 3 only) → fix loop
+- [ ] After the last task (gear 3 only): dependency scan + security review (`security-review-prompt.md`) → fix loop → whole-branch review (`final-review-prompt.md`) → fix loop; rerun the security review after a final fix that touches dependencies or checklist-category code (Step 4)
 - [ ] Gear 3 only: hand off to the `review` skill with only criteria + task-results + branch-diff
 
 ## Fix-round cap

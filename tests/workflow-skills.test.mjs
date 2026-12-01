@@ -2666,3 +2666,62 @@ test('autopilot sections carry no four-field example and mixed files label manua
     for (const i of threeField) assert.ok(i > fourField[0], `${where(i)} autopilot example must follow the first manual block`);
   }
 });
+
+test('security review prompt locks the dispatch, contracts, checklist, scan rules and report', () => {
+  const path = join(skillsDir, 'implement', 'security-review-prompt.md');
+  assert.ok(existsSync(path), 'implement must ship security-review-prompt.md');
+  const text = readFileSync(path, 'utf8');
+  assert.match(text, /^\s*model: most-capable\b/m);
+  assert.doesNotMatch(text, /\b(haiku|sonnet|opus)\b/);
+  assert.match(text, /^Subagent \(reviewer\):/m);
+  assert.match(text, /description: "Security review of the branch"/);
+  for (const placeholder of ['MANIFEST_FILE', 'BRANCH_DIFF', 'DEPENDENCY_SCAN', 'SECURITY_RULES', 'SECURITY_REVIEW_FILE', 'SECURITY_ISSUE_FILE']) {
+    assert.ok(text.includes(`[${placeholder}]`), `placeholder [${placeholder}]`);
+  }
+  assert.match(text, /after the dependency scan[^]*before[^]*`final-review`|before[^]*`final-review`/i);
+  assert.match(text, /harness provides a task\/subagent tool/i);
+  assert.match(text, /degradation/i);
+  assert.match(text, /autopilot[^]*status, artifact, signals[^]*`changed-paths`[^\n]*malformed/i);
+  assert.match(text, /Manual-drive response:\n\s*status: <enum>\n\s*artifact: <[^\n]*>\n\s*changed-paths: none\n\s*signals: /);
+  assert.match(text, /Autopilot response:\n\s*status: <enum>\n\s*artifact: <[^\n]*>\n\s*signals: /);
+  assert.match(text, /APPROVED \| ISSUES_FOUND \| BLOCKED \| NEEDS_CONTEXT/);
+  assert.match(text, /never preload a spec, plan, routing\s+table/i);
+  assert.match(text, /never enumerate\s+`\.apex\/work\/\*\*`/);
+  assert.match(text, /\.apex\/security\.md[^]*on top of[^]*checklist/i);
+  assert.match(text, /otherwise[^]*checklist alone/i);
+  for (const category of [
+    'SQL, shell, template', 'Authentication and authorization', 'Secrets in code or config', 'Input validation',
+    'File paths and traversal', 'SSRF and outbound requests', 'Unsafe deserialization', 'Cryptography misuse',
+    'Personal data in logs', 'Insecure defaults in CI, containers and config files',
+  ]) assert.ok(text.includes(category), `checklist category: ${category}`);
+  assert.match(text, /no code[^]*(docs|prose)[^]*no secret[^]*no insecure\s+config[^]*approve/i);
+  assert.match(text, /every CVE fact[^]*scan report[^]*never look up or invent/i);
+  assert.match(text, /`blocking` row is an issue/);
+  assert.match(text, /osv-scanner first/);
+  assert.match(text, /Critical[^]*Important[^]*Minor/);
+  assert.match(text, /ISSUES_FOUND[^]*only[^]*Critical or Important[^]*`blocking`/i);
+  assert.match(text, /never turn `APPROVED` into `ISSUES_FOUND`/);
+  assert.match(text, /## For the human\n\n\s*### Decision required\n\s*- /);
+  assert.match(text, /### Not verified\n\s*- /);
+  assert.match(text, /### Pre-existing\n\s*- /);
+  assert.match(text, /`- none` when empty|`- none`/);
+  assert.match(text, /Status: Approved|Status is Approved/);
+  for (const signal of ['security:clean', 'security:issues', 'security:human-decision', 'security:unverified']) {
+    assert.ok(text.includes(`\`${signal}\``), signal);
+  }
+  assert.match(text, /never edit, stage or commit|Do not edit source, stage files, or commit/i);
+  // Amendment A2: scanner ignore-list entries added by the branch.
+  for (const entry of ['osv-scanner.toml', '[[IgnoredVulns]]', 'pnpm-workspace.yaml', 'audit.ignore', 'auditConfig.ignoreGhsas', 'composer.json', 'config.policy.advisories.ignore-id', 'config.audit.ignore']) {
+    assert.ok(text.includes(entry), `ignore-list entry: ${entry}`);
+  }
+  assert.match(text, /adds to a dependency-scanner ignore list[^]*Important/i);
+});
+
+test('implement checklist runs the dependency scan and security review before the final review', () => {
+  const skill = skillFile('implement', 'SKILL.md');
+  assert.match(
+    skill,
+    /After the last task \(gear 3 only\): dependency scan \+ security review \(`security-review-prompt\.md`\) → fix loop → whole-branch review \(`final-review-prompt\.md`\) → fix loop; rerun the security review after a final fix that touches dependencies or checklist-category code \(Step 4\)/
+  );
+  assert.doesNotMatch(skill, /After the last task: whole-branch review/);
+});

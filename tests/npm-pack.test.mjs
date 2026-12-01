@@ -104,15 +104,16 @@ test('npm tarball includes all ten SKILL.md files', () => {
     'step files named by each SKILL.md step map');
 });
 
-test('npm tarball includes the six subagent prompt templates', () => {
+test('npm tarball includes the seven subagent prompt templates', () => {
   assertPacked([
     'skills/implement/implementer-prompt.md',
     'skills/implement/task-reviewer-prompt.md',
+    'skills/implement/security-review-prompt.md',
     'skills/implement/final-review-prompt.md',
     'skills/discovery/explore-surface-prompt.md',
     'skills/loop-engineer/loop-implementer-prompt.md',
     'skills/loop-engineer/loop-final-review-prompt.md',
-  ], 'six prompt templates');
+  ], 'seven prompt templates');
 });
 
 test('npm tarball includes the engine scripts', () => {
