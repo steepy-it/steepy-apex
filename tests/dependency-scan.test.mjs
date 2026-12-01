@@ -507,11 +507,17 @@ test('npm audit runs only after osv-scanner fails and reads installed versions f
   ]);
 }));
 
+// Each case's limit bounds every tool it runs. A tool that must finish gets a generous limit, so a
+// slow cold start under parallel test load never reads as a timeout. The hanging fake gets a short
+// limit that still lets the follow-up tool start.
+const FINISH_MS = 10_000;
+const HANG_MS = 3_000;
+
 const OSV_FAILURES = [
   ['missing', 'osv-scanner missing'],
   ['error', 'osv-scanner exited 128: No package sources found, --help for usage information.'],
   ['network', 'osv-scanner exited 127: failed to query OSV: Post "https://api.osv.dev/v1/querybatch": dial tcp: lookup api.osv.dev: no such host'],
-  ['timeout', 'osv-scanner timed out after 300ms'],
+  ['timeout', `osv-scanner timed out after ${HANG_MS}ms`],
   ['unparsable', 'osv-scanner output unparsable'],
   ['flood', 'osv-scanner output exceeded 64 MiB'],
   ['unstartable', 'osv-scanner could not start: ENOENT'],
@@ -529,7 +535,7 @@ for (const [kind, reason] of OSV_FAILURES) {
     const report = await scanDependencies({
       repoRoot: root,
       base: 'HEAD',
-      timeoutMs: 300,
+      timeoutMs: kind === 'timeout' ? HANG_MS : FINISH_MS,
       env: toolEnv(dir, bin, { 'osv-scanner': kind, npm: 'error' }),
     });
     assert.deepEqual(report.units, [notVerified(
@@ -1262,10 +1268,10 @@ test('pip-audit failures are reasons, never findings, and still remove the cache
     ],
     [withBody(toolEnv(dir, bin), 'pip-audit', { fixes: [] }, 0), 'pip-audit output unparsable'],
     [withBody(toolEnv(dir, bin), 'pip-audit', '', 1), 'pip-audit exited 1'],
-    [toolEnv(dir, bin, { 'pip-audit': 'timeout' }), 'pip-audit timed out after 300ms'],
+    [toolEnv(dir, bin, { 'pip-audit': 'timeout' }), `pip-audit timed out after ${HANG_MS}ms`, HANG_MS],
   ];
-  for (const [env, reason] of cases) {
-    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env, timeoutMs: 300 });
+  for (const [env, reason, timeoutMs = FINISH_MS] of cases) {
+    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env, timeoutMs });
     assert.deepEqual(report.units, [notVerified('python', 'py/requirements.txt', `osv-scanner missing; ${reason}`)]);
     assert.deepEqual(report.findings, []);
   }

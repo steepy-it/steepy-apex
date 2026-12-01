@@ -4,7 +4,9 @@
 
 Report, with evidence: tests pass/fail (with output), every active criterion or Gear-4 terminal
 condition met or not, and the gate outcome. Regular review is reviewable as complete only when
-`validate-hub` is green and every success criterion is backed by real command output. Gear-4 review
+`validate-hub` is green, every success criterion is backed by real command output, and the accepted
+security review report records `Status: Approved`. When it does not, report that: manual drive stops
+without publishing READY, and autopilot appends the correlated `BLOCKED` marker (below). Gear-4 review
 is reviewable as complete when the surface test and hub gate are green and every condition for its
 claimed terminal outcome is proven from the bounded receipt plus accepted provenance.
 
@@ -40,7 +42,7 @@ consumed-by: none
 -->
 ```
 
-Record the exact criteria/index/diff identities, current branch/HEAD or uncommitted diff identity,
+Record the exact criteria/index/diff/security-review identities, current branch/HEAD or uncommitted diff identity,
 applicable approval and current receipt-backed verification before publication. The report's bound
 content, the content the recorded approval and verification are bound to for the exact-pair resume
 and no-op checks, excludes the body of `## Security decisions`; every other byte stays bound. After
@@ -48,7 +50,7 @@ all criteria and gates pass, first atomically replace the report as `status: REA
 replace the task-result index as `status: CONSUMED`, `next: none`, `consumed-by: <review-report-path>`.
 Interruption before publication leaves READY/DRAFT;
 after publication READY/READY is the sole verified prefix. An exact resume revalidates the common
-proof and accepted criteria/index/diff before performing only the input-consumption write. The
+proof and accepted criteria/index/diff/security-review before performing only the input-consumption write. The
 verified CONSUMED/READY pair is an idempotent no-op; absent proof, a changed input/diff, or an
 impossible pair leaves all artifacts untouched and fails closed. Gear-4 lifecycle remains governed
 by its separate terminal proof above, not this regular index/report resume table.
@@ -72,13 +74,13 @@ by a human for Gear 4, is required for another run; neither this review nor the 
 mutation budget.
 
 **Autopilot:** If `drive: autopilot` is present in the verdict contract (Step 0), stop here — this is
-the last unattended phase of the run, and the version-bump/PR decision below (Step 5) stays human. After the report above, if every criterion is met and `validate-hub` is green, append
+the last unattended phase of the run, and the version-bump/PR decision below (Step 5) stays human. After the report above, if every criterion is met, `validate-hub` is green and the security review report records `Status: Approved`, append
 `<ISO timestamp> — review — READY_FOR_PR — run-id=<conductor-supplied> attempt=<positive supplied> <one-line verdict>` to
 `.apex/work/tasks/<spec-basename>/autopilot-status.md` and end the session: no version bump, no
 CHANGELOG edit, no PR, no Step 5 question. When any `## Security decisions` item is `pending`, end
 the one-line verdict with `; security decision pending: <advisory IDs>`. The run's artifacts and
-this report stay on disk for a human to pick up Step 5 later, in an interactive session. Otherwise — a criterion unmet or
-`validate-hub` red — append the correlated `BLOCKED` marker from Step 0 in `entry.md` instead, after
+this report stay on disk for a human to pick up Step 5 later, in an interactive session. Otherwise — a criterion unmet,
+`validate-hub` red, or a security review report without `Status: Approved` — append the correlated `BLOCKED` marker from Step 0 in `entry.md` instead, after
 the same report, and exit non-zero.
 
 ### Step 5 — Offer a pull request
@@ -92,8 +94,10 @@ Check the current branch. If it is `main`/`master`, or has no commits ahead of `
 **Pending security decisions:** if the report's `## Security decisions` holds a `pending` item, ask
 the human one question per item: accept the risk, or change library in new work. Replace `pending`
 with the answer in that section only (`accepted risk: <reason>` or `change library in new work`),
-leaving every other byte of the report unchanged. A `change library` decision stops Step 5 here: no
-bump and no PR.
+leaving every other byte of the report unchanged.
+
+**Change library decisions:** if `## Security decisions` holds any `change library in new work`
+item, whether recorded at Step 2 or just above, stop Step 5 here: no bump and no PR.
 
 **Applicability check:** this bump step is repo-local, not a plugin feature — `review` runs in any repo the plugin is installed in, but the bump machinery lives in the target repo. Only proceed when the current repo owns it: `scripts/bump-version.mjs` AND `.github/workflows/version-gate.yml` both exist at the repo root. If either is missing, skip straight to asking about the PR below.
 

@@ -75,6 +75,8 @@ Subagent (reviewer):
     Take every CVE fact from the scan report; never look up or invent one. Handle each row by its kind:
     - Findings rows whose `Category` is `blocking` are an issue. Name the version to move to.
     - Findings rows whose `Category` is `human-decision` go under `### Decision required`.
+    - Findings rows whose `Fixed` is `none` and `Change` is `added`, `updated` or `unknown`, and
+      whose `Category` is not `human-decision`, go under `### No fixed version`.
     - Findings rows whose `Change` is `pre-existing` go under `### Pre-existing`.
     - Ecosystems units whose `Status` is `not verified` go under `### Not verified`.
     - Any other `report` row (change `added`, `updated` or `unknown`) is a Minor finding.
@@ -101,6 +103,9 @@ Subagent (reviewer):
 
     ### Decision required
     - `<advisory>` — `<package>@<version>` (<severity>, fixed: <version|none>, change: <added|updated|unknown>)
+
+    ### No fixed version
+    - `<advisory>` — `<package>@<version>` (<severity>, change: <added|updated|unknown>)
 
     ### Not verified
     - <ecosystem> `<file>` — <reason>; install: <hint>

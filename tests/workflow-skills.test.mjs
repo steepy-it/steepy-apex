@@ -785,9 +785,9 @@ test('review: gains an autopilot branch — Step 0 BLOCKED note, Autopilot parag
   assert.match(autopilotSection, / — review — READY_FOR_PR — /, 'Autopilot paragraph must describe appending " — review — READY_FOR_PR — " to the status file');
   assert.match(autopilotSection, /autopilot-status\.md/, 'Autopilot paragraph must reference autopilot-status.md');
   assert.match(autopilotSection, /no version bump|no bump/i, 'Autopilot paragraph must state the run stops before any version bump');
-  assert.match(autopilotSection, /if every criterion is met and `validate-hub` is green, append\n`<ISO timestamp> — review — READY_FOR_PR/,
+  assert.match(autopilotSection, /if every criterion is met, `validate-hub` is green and the security review report records `Status: Approved`, append\n`<ISO timestamp> — review — READY_FOR_PR/,
     'READY_FOR_PR must be conditional where it is written');
-  assert.match(autopilotSection, /Otherwise — a criterion unmet or\s+`validate-hub` red — append the correlated `BLOCKED` marker/,
+  assert.match(autopilotSection, /Otherwise — a criterion unmet,\s+`validate-hub` red, or a security review report without `Status: Approved` — append the correlated `BLOCKED` marker/,
     'an unmet review must end BLOCKED in the file that writes the outcome');
 });
 
@@ -2765,6 +2765,11 @@ test('security review prompt locks the dispatch, contracts, checklist, scan rule
   assert.match(text, /rows whose `Change` is `pre-existing`[^]*`### Pre-existing`/);
   assert.match(text, /units whose `Status` is `not verified`[^]*`### Not verified`/);
   assert.match(text, /any other `report` row \(change `added`, `updated` or `unknown`\) is a Minor finding/i);
+  // Final review fix: a CVE with no fixed version in new work reaches the human, not a Minor finding.
+  assert.match(text, /rows whose `Fixed` is `none` and `Change` is `added`, `updated` or `unknown`, and\s+whose `Category` is not `human-decision`, go under `### No fixed version`\./);
+  assert.ok(text.indexOf('`### No fixed version`') < text.indexOf('Any other `report` row'),
+    'no-fixed-version rows are routed before the Minor-finding catch-all');
+  assert.match(text, /### Decision required\n\s*- [^\n]*\n\n\s*### No fixed version\n\s*- `<advisory>` — `<package>@<version>` \(<severity>, change: <added\|updated\|unknown>\)\n\n\s*### Not verified\n/);
   assert.match(text, /scan has no install hint[^]*`brew install osv-scanner`[^]*https:\/\/github\.com\/google\/osv-scanner[^]*`add a lockfile`/);
   assert.match(text, /~~~markdown\n\s*## For the human[^]*### Pre-existing\n[^]*\n\s*~~~/);
   // Shared prompt contracts that fit this prompt.
@@ -2927,9 +2932,11 @@ test('review Step 2 checks the security review report and records the security d
   assert.match(text, /Copy its `## For the human` section into the review report\./);
   assert.match(text, /For each `### Decision required` item, manual drive asks the human one question: accept the risk, or change library in new work\./);
   assert.match(text, /Record the answer under `## Security decisions` as `- <advisory> — accepted risk: <reason>` or `- <advisory> — change library in new work`\./);
-  assert.match(text, /Any `change library` answer keeps the review from approving\./);
+  assert.match(text, /Any `change library` answer stops Step 5: no bump and no PR\./);
+  assert.doesNotMatch(text, /keeps the review from approving/);
   assert.match(text, /Autopilot never asks: it records `- <advisory> — pending`\./);
   assert.match(text, /Show each `### Not verified` item with its install hint; it needs no decision\./);
+  assert.match(text, /Show each `### No fixed version` item as well; it needs no decision\./);
   assert.match(text, /When the report has no decision item, record `- none`\./);
 });
 
@@ -2941,6 +2948,18 @@ test('review finish keeps the security decisions in the report and in front of t
   assert.match(step4, /\*\*Human action:\*\* inspect the evidence, decide every `pending` item under `## Security decisions`, then choose the version-bump\/PR action in Step 5\./);
   assert.doesNotMatch(step4, /\*\*Human action:\*\* inspect the evidence and choose the version-bump\/PR action/);
   assert.match(step4, /When any `## Security decisions` item is `pending`, end the one-line verdict with `; security decision pending: <advisory IDs>`\./);
+  // Final review fix: publication and resume bind the security review report too.
+  assert.match(step4, /Record the exact criteria\/index\/diff\/security-review identities, current branch\/HEAD/);
+  assert.match(step4, /An exact resume revalidates the common proof and accepted criteria\/index\/diff\/security-review before performing only the input-consumption write\./);
+  assert.doesNotMatch(step4, /criteria\/index\/diff(?!\/security-review)/);
+});
+
+test('review Step 4 publishes READY only when the security review report records Status: Approved', () => {
+  const step4 = flat(sectionBetween(reviewFile('finish.md'), '### Step 4', '### Step 5'));
+  assert.match(step4, /Regular review is reviewable as complete only when `validate-hub` is green, every success criterion is backed by real command output, and the accepted security review report records `Status: Approved`\./);
+  assert.match(step4, /When it does not, report that: manual drive stops without publishing READY, and autopilot appends the correlated `BLOCKED` marker \(below\)\./);
+  assert.match(step4, /if every criterion is met, `validate-hub` is green and the security review report records `Status: Approved`, append `<ISO timestamp> — review — READY_FOR_PR/);
+  assert.match(step4, /Otherwise — a criterion unmet, `validate-hub` red, or a security review report without `Status: Approved` — append the correlated `BLOCKED` marker/);
 });
 
 test('review Step 5 asks each pending security decision before the version bump', () => {
@@ -2951,7 +2970,10 @@ test('review Step 5 asks each pending security decision before the version bump'
   const text = flat(sectionBetween(step5, '**Pending security decisions:**', '**Applicability check:**'));
   assert.match(text, /if the report's `## Security decisions` holds a `pending` item, ask the human one question per item: accept the risk, or change library in new work\./);
   assert.match(text, /Replace `pending` with the answer in that section only \(`accepted risk: <reason>` or `change library in new work`\), leaving every other byte of the report unchanged\./);
-  assert.match(text, /A `change library` decision stops Step 5 here: no bump and no PR\./);
+  // Final review fix: one outcome for `change library in new work` in both drives, whether the
+  // answer was recorded at Step 2 (manual) or at Step 5 (after autopilot left it pending).
+  assert.match(text, /\*\*Change library decisions:\*\* if `## Security decisions` holds any `change library in new work` item, whether recorded at Step 2 or just above, stop Step 5 here: no bump and no PR\./);
+  assert.doesNotMatch(text, /A `change library` decision stops Step 5 here/);
 });
 
 test('review checklist names the security review report and the security decisions', () => {

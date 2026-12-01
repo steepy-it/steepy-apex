@@ -80,10 +80,10 @@ accepted `security-review` report records `Status: Approved`; otherwise the revi
 Copy its `## For the human` section into the review report. For each `### Decision required` item,
 manual drive asks the human one question: accept the risk, or change library in new work. Record the
 answer under `## Security decisions` as `- <advisory> — accepted risk: <reason>` or
-`- <advisory> — change library in new work`. Any `change library` answer keeps the review from
-approving. Autopilot never asks: it records `- <advisory> — pending`. Show each `### Not verified`
-item with its install hint; it needs no decision. When the report has no decision item, record
-`- none`.
+`- <advisory> — change library in new work`. Any `change library` answer stops Step 5: no bump and
+no PR. Autopilot never asks: it records `- <advisory> — pending`. Show each `### Not verified`
+item with its install hint; it needs no decision. Show each `### No fixed version` item as well; it
+needs no decision. When the report has no decision item, record `- none`.
 
 **Insight sweep — run it always.** Work discovers knowledge as well as changing it. Use only sources
 available in the active inventory:
