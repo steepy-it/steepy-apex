@@ -13,6 +13,12 @@ plugin directories.
 - **Linux or macOS** for `review`, inception checks, Gear-3 autopilot, and Gear-4 loops; they refuse other platforms. CI runs on Linux.
 - **Claude Code >= 2.1.211** for autopilot and Gear-4 runs on Claude Code, which pass `--forward-subagent-text`.
 
+## Dependency scanners (optional)
+
+Gear-3 `implement` looks up known CVEs for the dependencies a branch adds or updates. [osv-scanner](https://github.com/google/osv-scanner) covers every ecosystem and is tried first: `brew install osv-scanner`. When it is absent, the ecosystem's own tool is used: `npm` and `pnpm` (already installed with their runtimes), `composer` (`brew install composer`), `uv` (`brew install uv`) and `pip-audit` (`uv tool install pip-audit`). These commands were checked on 2026-12-01. steepy-apex never installs a scanner by itself; a lockfile no scanner can check is reported `not verified`.
+
+Privacy: the scanners run online, so package names and versions go to osv.dev or to the package registry. Your source code does not.
+
 ## Install by harness
 
 Each harness lists the public install first and a local checkout for development second.
@@ -175,6 +181,10 @@ Update the plugin in your harness, then run `check` in each repository it govern
 
 For a local checkout, check out the new tag in the checkout first. Then run the same update
 commands for Claude Code and Codex, or restart OpenCode and Pi.
+
+### To the security review release
+
+Finish any gear-3 chain you started on the previous version before you upgrade. An autopilot resume of such a run halts with `missing security reviewer gate`, and a review handoff without `security-review` is refused.
 
 ### To v1.3.2
 

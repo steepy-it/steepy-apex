@@ -835,3 +835,44 @@ test('stable docs lock the compaction-safe skill layout and the implement fix-ro
   assert.match(tests, /`skill-layout`\); they read split skills through `tests\/support\/skills\.mjs`/);
   assert.match(workflow, /review-fix loop that stops converging is capped: three fix rounds, two more on a stronger model when one is available, then it stops/);
 });
+
+test('hub documents the gear-3 security review across conventions, glossary and standards', () => {
+  const conventions = readStable('.apex', 'conventions.md');
+  const glossary = readStable('.apex', 'glossary.md');
+  const skills = readStable('.apex', 'standards', 'skills.md');
+  const scripts = readStable('.apex', 'standards', 'scripts.md');
+  assert.match(conventions, /only on the \*\*code diff\*\* \(per-task, security and\s+whole-branch\)/);
+  const arch = conventions.match(/## Review architecture \(gear 3\)([\s\S]*?)(?=\n## )/);
+  assert.ok(arch, 'Review architecture section must exist');
+  assert.match(arch[1], /three code-diff reviewers[\s\S]*`task-reviewer`[\s\S]*`security-review`[\s\S]*`final-review`/);
+  assert.match(arch[1], /dependency scan and the security review always run before `final-review`[\s\S]*rerun[\s\S]*final fix[\s\S]*dependencies/);
+  assert.match(conventions, /`branch-diff\.txt`; regular Gear-3 review also reads the security review report as\s+a fourth input/);
+  assert.match(glossary, /\*\*Security review\*\*[\s\S]*gear-3 reviewer[\s\S]*vulnerabilities[\s\S]*CVEs/);
+  assert.match(glossary, /\*\*Dependency scan\*\*[\s\S]*osv-scanner[\s\S]*native\s+audit[\s\S]*`dependency-scan\.md`/);
+  assert.match(skills, /`security-review-prompt\.md`/);
+  assert.match(skills, /`task-reviewer`, `security-review` and `final-review`/);
+  assert.match(skills, /four prompt templates/);
+  assert.doesNotMatch(skills, /three prompt templates/);
+  assert.match(scripts, /`dependency-scan\.mjs`[\s\S]*osv-scanner[\s\S]*`process-group\.mjs`[\s\S]*never invents a finding[\s\S]*exits 1/);
+  assert.match(scripts, /task, security and final receipts/);
+  for (const file of ['standards/skills.md', 'standards/scripts.md']) {
+    assert.ok(readStable('.apex', ...file.split('/')).split('\n').length <= 151);
+  }
+});
+
+test('user docs explain the security review, its privacy note and the upgrade caveat', () => {
+  const workflow = readStable('docs', 'workflow.md');
+  const architecture = readStable('docs', 'architecture.md');
+  const installation = readStable('docs', 'installation.md');
+  assert.match(workflow, /per-task, security and whole-branch/);
+  assert.match(workflow, /dependency scan and a security review[\s\S]*before the whole-branch review/);
+  assert.match(workflow, /security decisions/i);
+  assert.match(workflow, /security decision pending: <IDs>[\s\S]*before any bump or PR/);
+  assert.match(workflow, /`\.apex\/security\.md`[\s\S]*`\.apex\/_INDEX\.md`[\s\S]*osv\.dev/);
+  assert.match(workflow, /osv-scanner\.toml[\s\S]*flags any entry a branch adds/);
+  assert.match(architecture, /`reviewer-response\.mjs`[^\n]*security/);
+  assert.match(architecture, /`security-review`[\s\S]*handoff/);
+  assert.match(installation, /## Dependency scanners \(optional\)[\s\S]*brew install osv-scanner[\s\S]*uv tool install pip-audit[\s\S]*osv\.dev/);
+  assert.match(installation, /missing security reviewer gate/);
+  assert.doesNotMatch(workflow + architecture + installation, /\.apex\/work\/(?:specs|plans|tasks)\/[^\s`]*\]\(/);
+});

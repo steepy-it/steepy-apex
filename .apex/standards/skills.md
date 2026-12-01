@@ -4,7 +4,7 @@
 
 ## Scope
 - Owns: slash-command `SKILL.md` files, their step files, and co-located prompts under `skills/`, including implementer,
-  task/final reviewer, discovery explorer, and `skills/loop-engineer/loop-implementer-prompt.md` plus
+  task/final reviewer, security reviewer (`security-review-prompt.md`), discovery explorer, and `skills/loop-engineer/loop-implementer-prompt.md` plus
   `skills/loop-engineer/loop-final-review-prompt.md`. The five chain skills
   short-circuit Gear 2 through brainstorm → implement, run Gear 3 through brainstorm → plan →
   implement → review, and assign Gear 4 to `loop-engineer`; standalone hub-aware skills are `init`,
@@ -24,7 +24,7 @@
   harness (single canonical source: the Model Selection block); weigh **turn count, not just
   token price** (mid-tier is the floor for reviewers and prose-fed implementers); never hardcode
   concrete model ids in reviewer prompts.
-- Gear-3 subagent reviewers run only on the code diff (`task-reviewer`, `final-review`); spec/plan
+- Gear-3 subagent reviewers run only on the code diff (`task-reviewer`, `security-review` and `final-review`); spec/plan
   use self-review + a human gate and `review` self-verifies — see `conventions.md` → "Review
   architecture (gear 3)". `task-reviewer` is conditional on non-mechanical tasks.
 - `review` collects command evidence inline through `capture-review-evidence.mjs`, never through an
@@ -91,7 +91,7 @@
   creation remains allowed when neither derived artifact exists.
   Skills route abstract tiers; adapters, not skill prose, apply or degrade concrete models.
 - The chain skills carry one byte-identical workflow-header grammar whose phase domain is `phase: <brainstorm|plan|implement|review|loop-engineer|goal-contract>`; `goal-contract` is the producer-facing Gear-4 identity consumed by `loop-engineer` and checked by Gear-4 `review` provenance.
-- Manual-drive artifact-first child results emitted by the implement controller and its three prompt templates share this exact ordered four-field shape: `status`, `artifact`, `changed-paths`, `signals`. Status domains and placeholder text are role-specific and are not byte-identical. Implementer and fix roles use `DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`. Reviewer roles use `APPROVED | ISSUES_FOUND | BLOCKED | NEEDS_CONTEXT`.
+- Manual-drive artifact-first child results emitted by the implement controller and its four prompt templates share this exact ordered four-field shape: `status`, `artifact`, `changed-paths`, `signals`. Status domains and placeholder text are role-specific and are not byte-identical. Implementer and fix roles use `DONE | DONE_WITH_CONCERNS | BLOCKED | NEEDS_CONTEXT`. Reviewer roles use `APPROVED | ISSUES_FOUND | BLOCKED | NEEDS_CONTEXT`.
   Each emitting prompt may specialize placeholder text while retaining those field names in that order. The loop prompt templates use closed artifact-first envelopes in the exact ordered four-field shape; their immutable reports carry detail, while the final reviewer returns `status: DONE` plus `signals: approved | issues-found`.
   The common completion grammar below specifies the implementer specialization; it does not assert cross-role byte identity:
 
