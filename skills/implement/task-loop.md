@@ -121,8 +121,10 @@ returns to or accumulates in the parent, and no prior task's body is copied into
    ecosystem that the source spec's `- **Unverified ecosystems accepted:**` line does not, ask once:
    install and recheck, proceed without, or stop. To compare, read only that line from the on-demand
    `source-spec` and record the reason in the ledger; an absent line means `none`. On proceed, append
-   `Security review: unverified ecosystems accepted: <list>` to the ledger. Never install a tool
-   yourself unless the user explicitly asks. Autopilot asks nothing.
+   `Security review: unverified ecosystems accepted: <list>` to the ledger. On a rerun, an ecosystem
+   already named in a `Security review: unverified ecosystems accepted:` ledger line counts as
+   accepted; any other still triggers the question. Never install a tool yourself unless the user
+   explicitly asks. Autopilot asks nothing.
 4. **Security review.** Dispatch a fresh reviewer subagent using `security-review-prompt.md` at
    `most-capable`. In autopilot (`drive: autopilot`), create and validate
    `context/security-review-<iteration>.json` per `autopilot-protocol.md`. In manual drive, pass the

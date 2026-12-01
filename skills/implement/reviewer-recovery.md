@@ -3,8 +3,8 @@
 This protocol applies to task, security and whole-branch reviewers, including valid first responses.
 The implement skill orchestrates dispatch; `scripts/reviewer-response.mjs` supplies deterministic
 validation and create-only evidence. Before accepting implement DONE, the conductor independently
-replays the required task receipts and final receipt. The helper does not dispatch a model or
-implement a task itself.
+replays the required task receipts, the security receipt and the final receipt. The helper does not
+dispatch a model or implement a task itself.
 Manual drive keeps its four-field grammar and does not use this gate.
 
 ## Protocol selection
@@ -20,7 +20,7 @@ Manual drive and Gear 4 are unchanged.
 Task reviewer begin REQUIRES `--execution <latest-task-execution-state>`; it binds
 that validated execution digest in the baseline so an approval from before a fix cannot be reused.
 Final begin requires the v2 generated index and validates the receipt chain. Its required task
-approvals must bind each task's latest execution, including after a whole-branch fix.
+approvals must bind each task's latest execution, including after a security or whole-branch fix.
 
 ## Before dispatch
 

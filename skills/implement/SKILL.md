@@ -17,7 +17,7 @@ reviewers and hands the result to the `review` phase.
 
 ## Execution discipline
 
-Keep between-task updates brief: which task finished and what comes next (e.g. "Task 2 approved, moving to Task 3") — the ledger and the tool results carry the record. Never ask "should I continue?" between tasks; execute the accepted input straight through. The only reasons to stop mid-run are an unresolved **BLOCKED** status, a genuine **NEEDS_CONTEXT** question from an implementer, a direct Gear-2 spec that requires decomposition, a fix loop parked by the fix-round cap, or all tasks complete.
+Keep between-task updates brief: which task finished and what comes next (e.g. "Task 2 approved, moving to Task 3") — the ledger and the tool results carry the record. Never ask "should I continue?" between tasks; execute the accepted input straight through. The only reasons to stop mid-run are an unresolved **BLOCKED** status, a genuine **NEEDS_CONTEXT** question from an implementer, a direct Gear-2 spec that requires decomposition, a fix loop parked by the fix-round cap, the manual-drive unverified-ecosystem question (Step 4), or all tasks complete.
 
 ## Checklist
 
@@ -75,7 +75,7 @@ The steps live in co-located files, each read in full at the point named here:
 |---|---|---|
 | Handoff envelope, resume pairs, publication order | `manual-handoff.md` | before accepting any input, and again before Step 5 publishes |
 | 0–2.5: read the gear, load the input, confirm branch and commits, pre-flight scan | `entry.md` | at the start of every run, fresh or resumed |
-| 3–4: per-task loop, child protocol, whole-branch review | `task-loop.md` | before dispatching the first task |
+| 3–4: per-task loop, child protocol, security review, whole-branch review | `task-loop.md` | before dispatching the first task |
 | 5: hand off | `finish.md` | after the last task, before the closing gates |
 
 Only this SKILL.md is meant to stay in context for the whole run; a context compaction can drop

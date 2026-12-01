@@ -432,6 +432,8 @@ test('implement: the fix-round cap sits in the compaction-safe head and parks a 
     /A human restarts it by resuming the run/);
   assert.match(sectionBetween(head, '## Execution discipline', '## Checklist'), /fix loop parked by the fix-round cap/,
     'a parked fix loop must be one of the only reasons to stop mid-run');
+  assert.match(sectionBetween(head, '## Execution discipline', '## Checklist'), /the manual-drive unverified-ecosystem question \(Step 4\)/,
+    'the manual unverified-ecosystem question must be one of the only reasons to stop mid-run');
   const loop = skillText('implement');
   assert.equal(loop.match(/re-review until \*\*Status: Approved\*\*,\s+within the fix-round cap in `SKILL\.md`/g)?.length, 3,
     'the task, security and whole-branch fix loops must each point back to the cap');
@@ -2747,6 +2749,8 @@ test('implement checklist runs the dependency scan and security review before th
     /After the last task \(gear 3 only\): dependency scan \+ security review \(`security-review-prompt\.md`\) → fix loop → whole-branch review \(`final-review-prompt\.md`\) → fix loop; rerun the security review after a final fix that touches dependencies or checklist-category code \(Step 4\)/
   );
   assert.doesNotMatch(skill, /After the last task: whole-branch review/);
+  assert.match(skillHead('implement'), /^\| 3–4: per-task loop, child protocol, security review, whole-branch review \| `task-loop\.md` \|/m,
+    'the step map must name the security review that Step 4 runs first');
 });
 
 // Step 4 of implement: dependency scan, security review and its fix loop. The locks read the
@@ -2785,6 +2789,7 @@ test('implement Step 4 asks about unverified ecosystems once, in manual drive on
   assert.match(text, /\(manual drive only\)\.\*\* If the receipt's `unverified` list names an ecosystem that the source spec's `- \*\*Unverified ecosystems accepted:\*\*` line does not, ask once: install and recheck, proceed without, or stop\./);
   assert.match(text, /read only that line from the on-demand `source-spec` and record the reason in the ledger; an absent line means `none`/);
   assert.match(text, /On proceed, append `Security review: unverified ecosystems accepted: <list>` to the ledger/);
+  assert.match(text, /On a rerun, an ecosystem already named in a `Security review: unverified ecosystems accepted:` ledger line counts as accepted; any other still triggers the question\./);
   assert.match(text, /Never install a tool yourself unless the user explicitly asks/);
   assert.match(text, /Autopilot asks nothing/);
 });
@@ -2842,6 +2847,8 @@ test('reviewer recovery gates the security review and binds it before the final 
   const recovery = implementFile('reviewer-recovery.md');
   const text = flat(recovery);
   assert.match(text, /This protocol applies to task, security and whole-branch reviewers/);
+  assert.match(text, /the conductor independently replays the required task receipts, the security receipt and the final receipt/);
+  assert.match(text, /Its required task approvals must bind each task's latest execution, including after a security or whole-branch fix/);
   assert.match(text, /Select `task-N` \(task reviewer\), `security` \(security review\) or `final` \(whole branch\)/);
   assert.ok(recovery.includes('--task <N|security|final>'), 'the begin command must name the three scopes');
   assert.match(text, /For a security review add `--scan <exact-dependency-scan-path>`/);
