@@ -10,6 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
+  TASK_ROLES,
   buildFinalReviewManifest,
   buildFixManifest,
   buildImplementManifest,
@@ -17,6 +18,7 @@ import {
   buildPhaseManifest,
   buildPlanManifest,
   buildReviewManifest,
+  buildSecurityReviewManifest,
   buildTaskManifest,
   buildTaskReviewerManifest,
   deriveImplicatedStandardPaths,
@@ -716,6 +718,7 @@ test('discovery signals survive the real review manifest boundary without loadin
       criteriaPath: '.apex/work/tasks/context-efficient/success-criteria.md',
       taskResultIndexPath: indexPath,
       branchDiffPath: '.apex/work/tasks/context-efficient/branch-diff.txt',
+      securityReviewPath: '.apex/work/tasks/context-efficient/security-review.md',
       tasks: reviewPhaseContext(plan, index).tasks, standardsBySurface: fixture.surfaces,
     });
     const declaredIndex = manifest.required.find(({ path }) => path === indexPath);
@@ -813,6 +816,7 @@ test('phase builders derive only implicated standards and preserve scalar contra
     criteriaPath: '.apex/work/tasks/context-efficient/success-criteria.md',
     taskResultIndexPath: '.apex/work/tasks/context-efficient/task-result-index.md',
     branchDiffPath: '.apex/work/tasks/context-efficient/branch-diff.txt',
+    securityReviewPath: '.apex/work/tasks/context-efficient/security-review.md',
     tasks: [{ owningSurface: 'scripts' }, { owningSurface: 'adapters' }],
     standardsBySurface,
   });
@@ -824,12 +828,14 @@ test('phase builders derive only implicated standards and preserve scalar contra
     criteriaPath: '.apex/work/tasks/context-efficient/success-criteria.md',
     taskResultIndexPath: '.apex/work/tasks/context-efficient/task-result-index.md',
     branchDiffPath: '.apex/work/tasks/context-efficient/branch-diff.txt',
+    securityReviewPath: '.apex/work/tasks/context-efficient/security-review.md',
     tasks: [{ surface: 'scripts' }], standardsBySurface,
   }), buildReviewManifest({
     ...base, repoRoot,
     criteriaPath: '.apex/work/tasks/context-efficient/success-criteria.md',
     taskResultIndexPath: '.apex/work/tasks/context-efficient/task-result-index.md',
     branchDiffPath: '.apex/work/tasks/context-efficient/branch-diff.txt',
+    securityReviewPath: '.apex/work/tasks/context-efficient/security-review.md',
     tasks: [{ surface: 'scripts' }], standardsBySurface,
   }));
 });
@@ -904,6 +910,7 @@ test('phase prompts shrink independently while required-input bytes obey the wor
       criteriaPath: '.apex/work/tasks/context-efficient/success-criteria.md',
       taskResultIndexPath: '.apex/work/tasks/context-efficient/task-result-index.md',
       branchDiffPath: '.apex/work/tasks/context-efficient/branch-diff.txt',
+      securityReviewPath: '.apex/work/tasks/context-efficient/security-review.md',
       tasks: [{ owningSurface: 'scripts' }, { owningSurface: 'adapters' }], standardsBySurface,
     }),
   };
@@ -1383,4 +1390,154 @@ test('explicit resume inputs distinguish native case aliases from physically dis
       assert.deepEqual(manifest.onDemand.slice(-paths.length).map(({ path }) => path), paths);
     }
   }
+});
+
+const TASK_DIR = '.apex/work/tasks/context-efficient';
+const SCAN_PATH = `${TASK_DIR}/dependency-scan.md`;
+const SECURITY_RULES_PATH = '.apex/security.md';
+
+function seedSecurityReviewInputs(repoRoot, { rules = false } = {}) {
+  writeFileSync(join(repoRoot, SCAN_PATH), '# Dependency scan\n\nNo advisories.\n');
+  if (rules) writeFileSync(join(repoRoot, SECURITY_RULES_PATH), '# Security rules\n\nNo secrets in logs.\n');
+}
+
+const securityInput = (repoRoot, extra = {}) => ({
+  ...base, repoRoot,
+  branchDiffPath: `${TASK_DIR}/branch-diff.txt`,
+  dependencyScanPath: SCAN_PATH,
+  ...extra,
+});
+
+test('the security reviewer is an unscoped implement-phase task role', () => {
+  assert.deepEqual(TASK_ROLES, ['implementer', 'task-reviewer', 'fix', 'security-review', 'final-review']);
+});
+
+test('security-review manifest requires the branch diff and dependency scan, and the rules only when present', (t) => {
+  const repoRoot = materialize(t);
+  seedSecurityReviewInputs(repoRoot);
+  const without = buildSecurityReviewManifest(securityInput(repoRoot));
+  assert.equal(without.scope.role, 'security-review');
+  assert.equal(without.scope.phase, 'implement');
+  assert.equal(Object.hasOwn(without.scope, 'task'), false);
+  assert.equal(without.objective, 'Review the aggregate branch diff for vulnerabilities and dependency CVEs');
+  assert.deepEqual(without.required.map(({ path, purpose }) => [path, purpose]), [
+    [`${TASK_DIR}/branch-diff.txt`, 'aggregate branch diff'],
+    [SCAN_PATH, 'dependency scan report'],
+  ]);
+  assert.deepEqual(without.onDemand, []);
+
+  seedSecurityReviewInputs(repoRoot, { rules: true });
+  const withRules = buildSecurityReviewManifest(securityInput(repoRoot, { securityRulesPath: SECURITY_RULES_PATH }));
+  assert.deepEqual(withRules.required.map(({ path, purpose }) => [path, purpose]), [
+    [`${TASK_DIR}/branch-diff.txt`, 'aggregate branch diff'],
+    [SCAN_PATH, 'dependency scan report'],
+    [SECURITY_RULES_PATH, 'project security rules'],
+  ]);
+  assert.deepEqual(withRules.onDemand, []);
+  assert.deepEqual(buildTaskManifest('security-review', securityInput(repoRoot, { securityRulesPath: SECURITY_RULES_PATH })), withRules);
+  const body = JSON.stringify(withRules);
+  assert.doesNotMatch(body, /context-efficient\.md|_INDEX|standards\//u, 'no spec, plan, hub index or standard reaches the security reviewer');
+});
+
+test('security-review manifest refuses another rules path, a foreign scan, a missing scan and missing purposes', (t) => {
+  const repoRoot = materialize(t);
+  seedSecurityReviewInputs(repoRoot, { rules: true });
+  writeFileSync(join(repoRoot, '.apex/other-security.md'), '# Other\n');
+  assert.throws(
+    () => buildSecurityReviewManifest(securityInput(repoRoot, { securityRulesPath: '.apex/other-security.md' })),
+    /\.apex\/security\.md/u,
+  );
+  assert.throws(
+    () => buildSecurityReviewManifest(securityInput(repoRoot, { dependencyScanPath: `${TASK_DIR}/ledger.md` })),
+    /dependency-scan/u,
+  );
+  assert.throws(
+    () => buildSecurityReviewManifest(securityInput(repoRoot, { dependencyScanPath: `${TASK_DIR}/task-1-report.md` })),
+    /dependency-scan/u,
+  );
+  rmSync(join(repoRoot, SCAN_PATH));
+  assert.throws(() => buildSecurityReviewManifest(securityInput(repoRoot)), /required input does not exist/u);
+
+  seedSecurityReviewInputs(repoRoot);
+  const valid = buildSecurityReviewManifest(securityInput(repoRoot));
+  for (const purpose of ['aggregate branch diff', 'dependency scan report']) {
+    assert.throws(
+      () => validateContextManifest({
+        ...valid,
+        required: valid.required.filter((entry) => entry.purpose !== purpose),
+      }, { repoRoot }),
+      /security-review.*requires/u,
+      purpose,
+    );
+  }
+});
+
+test('review manifests require the security review report after the branch diff', (t) => {
+  const repoRoot = materialize(t);
+  const review = buildReviewManifest({
+    ...base, repoRoot,
+    criteriaPath: `${TASK_DIR}/success-criteria.md`,
+    taskResultIndexPath: `${TASK_DIR}/task-result-index.md`,
+    branchDiffPath: `${TASK_DIR}/branch-diff.txt`,
+    securityReviewPath: `${TASK_DIR}/security-review.md`,
+    tasks: [{ owningSurface: 'scripts' }], standardsBySurface: fixture.surfaces,
+  });
+  assert.deepEqual(review.required.slice(0, 4).map(({ path, purpose }) => [path, purpose]), [
+    [`${TASK_DIR}/success-criteria.md`, 'success-criteria source'],
+    [`${TASK_DIR}/task-result-index.md`, 'plan and task-result index'],
+    [`${TASK_DIR}/branch-diff.txt`, 'aggregate branch diff'],
+    [`${TASK_DIR}/security-review.md`, 'security review report'],
+  ]);
+  assert.throws(() => buildReviewManifest({
+    ...base, repoRoot,
+    criteriaPath: `${TASK_DIR}/success-criteria.md`,
+    taskResultIndexPath: `${TASK_DIR}/task-result-index.md`,
+    branchDiffPath: `${TASK_DIR}/branch-diff.txt`,
+    tasks: [{ owningSurface: 'scripts' }], standardsBySurface: fixture.surfaces,
+  }), /security review report/u);
+  assert.throws(
+    () => validateContextManifest({
+      ...review,
+      required: review.required.filter((entry) => entry.purpose !== 'security review report'),
+    }, { repoRoot }),
+    /review.*requires.*security review report/u,
+  );
+});
+
+test('security-review CLI writes its manifest and refuses options the role does not take', (t) => {
+  const repoRoot = materialize(t);
+  seedSecurityReviewInputs(repoRoot, { rules: true });
+  const output = `${TASK_DIR}/context/security-review-1.json`;
+  const run = (extra, out = output) => spawnSync(process.execPath, [scriptPath,
+    '--repo-root', repoRoot, '--role', 'security-review', '--run-id', base.runId,
+    '--model-tier', 'standard',
+    '--branch-diff', `${TASK_DIR}/branch-diff.txt`,
+    '--dependency-scan', SCAN_PATH,
+    ...extra,
+    '--output', out,
+  ], { encoding: 'utf8' });
+  const ok = run(['--security-rules', SECURITY_RULES_PATH]);
+  assert.equal(ok.status, 0, ok.stderr);
+  const manifest = JSON.parse(readFileSync(join(repoRoot, output), 'utf8'));
+  assert.equal(manifest.scope.role, 'security-review');
+  assert.deepEqual(manifest.required.map(({ path }) => path), [
+    `${TASK_DIR}/branch-diff.txt`, SCAN_PATH, SECURITY_RULES_PATH,
+  ]);
+
+  const refused = run(['--standard', '.apex/standards/scripts.md'], `${TASK_DIR}/context/security-review-2.json`);
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /--standard is not valid for role security-review/u);
+  assert.equal(existsSync(join(repoRoot, `${TASK_DIR}/context/security-review-2.json`)), false);
+
+  const wrongRole = spawnSync(process.execPath, [scriptPath,
+    '--repo-root', repoRoot, '--role', 'final-review', '--run-id', base.runId, '--model-tier', 'standard',
+    '--criteria', `${TASK_DIR}/success-criteria.md`,
+    '--task-result-index', `${TASK_DIR}/task-result-index.md`,
+    '--branch-diff', `${TASK_DIR}/branch-diff.txt`,
+    '--dependency-scan', SCAN_PATH,
+    '--standard', '.apex/standards/scripts.md',
+    '--output', `${TASK_DIR}/context/final-review.json`,
+  ], { encoding: 'utf8' });
+  assert.equal(wrongRole.status, 1);
+  assert.match(wrongRole.stderr, /--dependency-scan is not valid for role final-review/u);
 });

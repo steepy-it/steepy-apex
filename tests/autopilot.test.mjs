@@ -1582,7 +1582,8 @@ UPSTREAM_BODY_SENTINEL_MUST_NOT_BE_IN_PROMPT
         ],
         review: [
           '.apex/work/tasks/topic/success-criteria.md', '.apex/work/tasks/topic/task-result-index.md',
-          '.apex/work/tasks/topic/branch-diff.txt', '.apex/standards/scripts.md',
+          '.apex/work/tasks/topic/branch-diff.txt', '.apex/work/tasks/topic/security-review.md',
+          '.apex/standards/scripts.md',
         ],
       };
       for (const [index, phase] of ['plan', 'implement', 'review'].entries()) {

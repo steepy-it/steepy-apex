@@ -1147,6 +1147,7 @@ function phaseManifestInput({ phase, cwd, absSpec, runId, attempt, contract, bas
     criteriaPath,
     taskResultIndexPath,
     branchDiffPath,
+    securityReviewPath: `.apex/work/tasks/${specName}/security-review.md`,
     tasks: planRoute.tasks,
     testCommand: planRoute.testCommand,
     criterionIds: planRoute.criterionIds,

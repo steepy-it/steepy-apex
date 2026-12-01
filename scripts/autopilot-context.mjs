@@ -12,7 +12,7 @@ import { parseTaskResultProjection } from './task-results.mjs';
 export const CONTEXT_MANIFEST_SCHEMA_VERSION = 1;
 export const MODEL_TIERS = Object.freeze(['cheap', 'standard', 'most-capable']);
 export const PHASE_ROLES = Object.freeze(['plan', 'implement', 'review']);
-export const TASK_ROLES = Object.freeze(['implementer', 'task-reviewer', 'fix', 'final-review']);
+export const TASK_ROLES = Object.freeze(['implementer', 'task-reviewer', 'fix', 'security-review', 'final-review']);
 
 const COMPLEXITY_TIER = Object.freeze({
   mechanical: 'cheap',
@@ -43,6 +43,7 @@ const ROLE_PHASE = Object.freeze({
   implementer: 'implement',
   'task-reviewer': 'implement',
   fix: 'implement',
+  'security-review': 'implement',
   'final-review': 'implement',
 });
 const TASK_SCOPED_ROLES = new Set(['implementer', 'task-reviewer', 'fix']);
@@ -65,6 +66,9 @@ const PURPOSES = Object.freeze({
   issue: 'reviewer issue artifact',
   taskDiff: 'current task diff',
   branchDiff: 'aggregate branch diff',
+  dependencyScan: 'dependency scan report',
+  securityRules: 'project security rules',
+  securityReview: 'security review report',
   resultIndex: 'plan and task-result index',
   ledger: 'implementation task ledger',
   hub: 'hub context if a concrete missing fact requires it',
@@ -655,6 +659,41 @@ export function buildFixManifest(input) {
   });
 }
 
+const SECURITY_RULES_PATH = '.apex/security.md';
+
+function assertDependencyScanPath(path) {
+  const safePath = assertSafeRelPath(path, 'dependency scan path');
+  try {
+    return parseWorkPath(safePath, 'work-output', 'dependency-scan').path;
+  } catch (error) {
+    throw new Error(`dependency scan path must name a dependency-scan artifact: ${error.message}`);
+  }
+}
+
+function assertSecurityRulesPath(path) {
+  const safePath = assertSafeRelPath(path, 'security rules path');
+  if (safePath !== SECURITY_RULES_PATH) {
+    throw new Error(`security rules path must be exactly ${SECURITY_RULES_PATH}`);
+  }
+  return safePath;
+}
+
+export function buildSecurityReviewManifest(input) {
+  return commonManifest(input, {
+    phase: 'implement',
+    role: 'security-review',
+    objective: 'Review the aggregate branch diff for vulnerabilities and dependency CVEs',
+    requiredInputs: (root) => [
+      required(root, input.branchDiffPath, PURPOSES.branchDiff),
+      required(root, assertDependencyScanPath(input.dependencyScanPath), PURPOSES.dependencyScan),
+      ...(input.securityRulesPath === undefined
+        ? []
+        : [required(root, assertSecurityRulesPath(input.securityRulesPath), PURPOSES.securityRules)]),
+    ],
+    onDemandInputs: () => [],
+  });
+}
+
 export function buildFinalReviewManifest(input) {
   if ((input.standardPaths ?? []).length === 0 && input.standardPath === undefined) {
     throw new Error('final-review requires at least one relevant standard');
@@ -680,6 +719,7 @@ export function buildTaskManifest(role, input) {
     implementer: buildImplementerManifest,
     'task-reviewer': buildTaskReviewerManifest,
     fix: buildFixManifest,
+    'security-review': buildSecurityReviewManifest,
     'final-review': buildFinalReviewManifest,
   };
   if (!Object.hasOwn(builders, role)) throw new Error(`'${role}' is not a task role`);
@@ -827,6 +867,7 @@ export function buildReviewManifest(input) {
       required(root, assertCriteriaOnlyPath(input.criteriaPath), PURPOSES.criteria),
       required(root, input.taskResultIndexPath, PURPOSES.resultIndex),
       required(root, input.branchDiffPath, PURPOSES.branchDiff),
+      required(root, input.securityReviewPath, PURPOSES.securityReview),
       ...standards.required.map((path) => required(root, path, PURPOSES.standard)),
     ],
     onDemandInputs: (root) => [
@@ -906,6 +947,15 @@ export function validateContextManifest(manifest, { repoRoot }) {
     if (!criteria) throw new Error(`role '${role}' requires a criteria-only artifact`);
     assertCriteriaOnlyPath(criteria.path);
   }
+  const requireInputs = (...purposes) => {
+    for (const purpose of purposes) {
+      if (!requiredInputs.some((entry) => entry.purpose === purpose)) {
+        throw new Error(`role '${role}' requires a ${purpose} input`);
+      }
+    }
+  };
+  if (role === 'security-review') requireInputs(PURPOSES.branchDiff, PURPOSES.dependencyScan);
+  if (role === 'review') requireInputs(PURPOSES.securityReview);
   const normalized = {
     schemaVersion: CONTEXT_MANIFEST_SCHEMA_VERSION,
     runId: manifest.runId,
@@ -960,13 +1010,14 @@ export function manifestReferencePrompt({ phase, manifestPath, skill, runId, att
 
 const CLI_PATH_OPTIONS = Object.freeze([
   'brief', 'report', 'task-diff', 'standard', 'hub-index', 'plan', 'spec', 'issue',
-  'criteria', 'task-result-index', 'branch-diff', 'artifact-output',
+  'criteria', 'task-result-index', 'branch-diff', 'dependency-scan', 'security-rules', 'artifact-output',
 ]);
 
 const ROLE_OPTIONS = Object.freeze({
   implementer: new Set(['brief', 'standard', 'plan', 'spec', 'hub-index']),
   'task-reviewer': new Set(['brief', 'report', 'task-diff', 'standard', 'hub-index']),
   fix: new Set(['brief', 'issue', 'task-diff', 'standard']),
+  'security-review': new Set(['branch-diff', 'dependency-scan', 'security-rules']),
   'final-review': new Set(['criteria', 'task-result-index', 'branch-diff', 'standard']),
 });
 
@@ -1008,6 +1059,8 @@ function cliInput(values, repoRoot) {
       criteriaPath: values.criteria,
       taskResultIndexPath: values['task-result-index'],
       branchDiffPath: values['branch-diff'],
+      dependencyScanPath: values['dependency-scan'],
+      securityRulesPath: values['security-rules'],
     },
   };
 }
@@ -1077,7 +1130,7 @@ function verifyHandoff(values) {
 }
 
 export function main(argv = process.argv.slice(2)) {
-  const usage = 'usage: autopilot-context.mjs --role <implementer|task-reviewer|fix|final-review> --repo-root <root> --run-id <id> --model-tier <tier> --output <manifest-path> [role-specific named paths]';
+  const usage = 'usage: autopilot-context.mjs --role <implementer|task-reviewer|fix|security-review|final-review> --repo-root <root> --run-id <id> --model-tier <tier> --output <manifest-path> [role-specific named paths]';
   let values;
   try {
     ({ values } = parseArgs({
@@ -1104,6 +1157,8 @@ export function main(argv = process.argv.slice(2)) {
         criteria: { type: 'string' },
         'task-result-index': { type: 'string' },
         'branch-diff': { type: 'string' },
+        'dependency-scan': { type: 'string' },
+        'security-rules': { type: 'string' },
         'artifact-output': { type: 'string', multiple: true },
         output: { type: 'string' },
         'verify-plan': { type: 'boolean' },
