@@ -718,12 +718,15 @@ function parsePipAudit(json) {
 // `--ignore-pnpmfile` stops `.pnpmfile.cjs` hooks from running;
 // `--pm-on-fail=ignore` stops pnpm from downloading and running the version
 // the branch's `packageManager` field names; composer's `--no-plugins` stops
-// installed Composer plugins from loading; pip-audit's `--no-deps
-// --disable-pip` audits only the pinned lines and installs nothing, and a fresh
-// `--cache-dir` stops a warm cache from hiding a network failure. `exits` are
-// the codes whose output is read; `errorExits` are those that can also mean
-// the tool failed; `quietStderr` leaves out of the reason a stderr that always
-// carries a notice; `cacheDir` asks for a fresh temporary directory per run.
+// installed Composer plugins from loading and `--no-scripts` stops
+// `composer.json` scripts (`init`, `pre-command-run`) from running, which
+// composer otherwise does on every command, `audit` included; pip-audit's
+// `--no-deps --disable-pip` audits only the pinned lines and installs
+// nothing, and a fresh `--cache-dir` stops a warm cache from hiding a network
+// failure. `exits` are the codes whose output is read; `errorExits` are those
+// that can also mean the tool failed; `quietStderr` leaves out of the reason a
+// stderr that always carries a notice; `cacheDir` asks for a fresh temporary
+// directory per run.
 const TOOL_ADAPTERS = Object.freeze({
   'osv-scanner': Object.freeze({
     args: (lockfile) => ['scan', 'source', '--format', 'json', '--no-resolve', '--no-call-analysis=all', '-L', lockfile],
@@ -741,7 +744,7 @@ const TOOL_ADAPTERS = Object.freeze({
     parse: parsePnpmAudit,
   }),
   composer: Object.freeze({
-    args: () => ['audit', '--format=json', '--locked', '--no-plugins', '--no-interaction'],
+    args: () => ['audit', '--format=json', '--locked', '--no-plugins', '--no-scripts', '--no-interaction'],
     exits: Object.freeze([0, 1]),
     errorExits: Object.freeze([1]),
     quietStderr: true,
@@ -842,10 +845,16 @@ function composerLockInventory(text) {
 }
 
 const UV_FIELD = /^(name|version) = "([^"\\]*)"\s*$/;
+const UV_LOCK_VERSION = /^version = \d+\s*$/;
 
 // Each `[[package]]` block's top-level name and version lines; any table
-// header ends the block.
+// header ends the block. A file without the top-level `version = N` line
+// before its first table is not a uv.lock: null (unknown).
 function uvLockInventory(text) {
+  const lines = text.split(/\r?\n/);
+  const firstTable = lines.findIndex((line) => line.startsWith('['));
+  const topLevel = firstTable === -1 ? lines : lines.slice(0, firstTable);
+  if (!topLevel.some((line) => UV_LOCK_VERSION.test(line))) return null;
   const inventory = new Map();
   let block = null;
   const close = () => {
@@ -854,7 +863,7 @@ function uvLockInventory(text) {
     }
     block = null;
   };
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of lines) {
     if (line.startsWith('[')) {
       close();
       if (line.trimEnd() === '[[package]]') block = {};
