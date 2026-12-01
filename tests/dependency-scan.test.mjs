@@ -613,6 +613,8 @@ test('scan units follow the changed directories and the lockfiles present in the
   assert.equal(report.dependencyChanged, true);
   assert.deepEqual(report.units, [
     notVerified('npm', 'docs/package.json', 'no lockfile to audit'),
+    // A deleted manifest is a changed manifest too.
+    notVerified('npm', 'gone/package.json', 'no lockfile to audit'),
     verified('npm', 'tools/package-lock.json', 'osv-scanner'),
     verified('npm', 'web/package-lock.json', 'osv-scanner'),
     verified('pnpm', 'web/pnpm-lock.yaml', 'osv-scanner'),

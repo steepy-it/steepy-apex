@@ -199,7 +199,8 @@ export function fixedFromRange(range, installed, syntaxName) {
 const inDirectory = (dir, name) => (dir === '.' ? name : `${dir}/${name}`);
 
 // One unit per lockfile present in a directory that holds a changed dependency
-// file; a changed manifest with no covering lockfile is its own unit.
+// file; a changed manifest (deleted ones included) with no covering lockfile
+// is its own unit.
 function groupUnits(changed, present) {
   const presentSet = new Set(present);
   const directories = new Set(changed.map((path) => dirname(path)));
@@ -212,7 +213,7 @@ function groupUnits(changed, present) {
   }
   for (const path of changed) {
     const entry = dependencyEntry(path);
-    if (entry.kind !== 'manifest' || !presentSet.has(path)) continue;
+    if (entry.kind !== 'manifest') continue;
     if (entry.lockfiles.some((name) => presentSet.has(inDirectory(dirname(path), name)))) continue;
     units.push({ kind: 'manifest', ecosystem: entry.ecosystem, file: path, tools: entry.tools });
   }
