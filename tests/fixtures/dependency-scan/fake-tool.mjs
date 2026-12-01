@@ -1,6 +1,7 @@
 // Fake dependency scanner for tests/dependency-scan.test.mjs. A per-test
 // `bin/` wrapper runs `node fake-tool.mjs <tool> "$@"`; the behavior comes from
-// FAKE_SCAN_<TOOL> (for example FAKE_SCAN_OSV_SCANNER=vuln). Every call appends
+// FAKE_SCAN_<TOOL> (for example FAKE_SCAN_OSV_SCANNER=vuln); the `body` mode
+// prints a test-built output instead of a fixture. Every call appends
 // its argv and cwd to FAKE_SCAN_LOG so a test can assert what ran and how.
 // It never touches the network.
 import { appendFileSync, readFileSync } from 'node:fs';
@@ -92,6 +93,10 @@ if (mode === 'timeout') {
 } else if (mode === 'unparsable') {
   process.stdout.write('this is not JSON\n');
   process.exitCode = 0;
+} else if (mode === 'body') {
+  // A test-built output: FAKE_SCAN_<TOOL>_BODY on stdout, exit FAKE_SCAN_<TOOL>_CODE.
+  process.stdout.write(process.env[`${variable}_BODY`] ?? '');
+  process.exitCode = Number(process.env[`${variable}_CODE`] ?? 0);
 } else {
   const behavior = BEHAVIORS[tool]?.[mode];
   if (behavior === undefined) {

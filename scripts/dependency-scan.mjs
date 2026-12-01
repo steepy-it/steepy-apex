@@ -34,6 +34,7 @@ const STDERR_TAIL_BYTES = 4 * 1024;
 const KILL_GRACE_MS = 2_000;
 const CONVERGENCE_MS = 5_000;
 const NO_LOCKFILE = 'no lockfile to audit';
+const LOCKFILE_GONE = 'lockfile deleted or not an ordinary file';
 const UNSUPPORTED_PLATFORM = 'bounded tool runs are supported only on linux and darwin';
 const freezeEntry = (entry) => Object.freeze({
   ...entry,
@@ -176,8 +177,8 @@ function readClause(clause, syntax) {
 }
 
 export function fixedFromRange(range, installed, syntaxName) {
+  if (!Object.hasOwn(RANGE_SYNTAXES, syntaxName)) throw new Error(`unknown range syntax '${syntaxName}'`);
   const syntax = RANGE_SYNTAXES[syntaxName];
-  if (syntax === undefined) throw new Error(`unknown range syntax '${syntaxName}'`);
   if (typeof range !== 'string' || versionSegments(installed) === null) return 'none';
   const matching = [];
   for (const clause of range.split(syntax.or)) {
@@ -199,8 +200,9 @@ export function fixedFromRange(range, installed, syntaxName) {
 const inDirectory = (dir, name) => (dir === '.' ? name : `${dir}/${name}`);
 
 // One unit per lockfile present in a directory that holds a changed dependency
-// file; a changed manifest (deleted ones included) with no covering lockfile
-// is its own unit.
+// file. A changed lockfile that is gone or no longer an ordinary file, and a
+// changed manifest (deleted ones included) with no covering lockfile, are
+// units that run no tool and carry the reason why.
 function groupUnits(changed, present) {
   const presentSet = new Set(present);
   const directories = new Set(changed.map((path) => dirname(path)));
@@ -213,9 +215,14 @@ function groupUnits(changed, present) {
   }
   for (const path of changed) {
     const entry = dependencyEntry(path);
-    if (entry.kind !== 'manifest') continue;
+    if (entry.kind === 'lockfile') {
+      if (!presentSet.has(path)) {
+        units.push({ kind: 'absent-lockfile', ecosystem: entry.ecosystem, file: path, tools: [], reason: LOCKFILE_GONE });
+      }
+      continue;
+    }
     if (entry.lockfiles.some((name) => presentSet.has(inDirectory(dirname(path), name)))) continue;
-    units.push({ kind: 'manifest', ecosystem: entry.ecosystem, file: path, tools: entry.tools });
+    units.push({ kind: 'manifest', ecosystem: entry.ecosystem, file: path, tools: entry.tools, reason: NO_LOCKFILE });
   }
   return units.sort((a, b) => byteOrder(a.file, b.file));
 }
@@ -337,7 +344,9 @@ function interpretRun(tool, adapter, run, context, timeoutMs) {
   try {
     return { findings: adapter.parse(JSON.parse(run.stdout.toString('utf8')), context) };
   } catch {
-    return run.code === 0 ? { reason: `${tool} output unparsable` } : exited();
+    // Rejected output after an exit that can also mean an error (npm or pnpm
+    // exit 1) reports the exit; otherwise the output itself was unparsable.
+    return adapter.errorExits.includes(run.code) ? exited() : { reason: `${tool} output unparsable` };
   }
 }
 
@@ -358,13 +367,15 @@ const SEVERITY_WORDS = Object.freeze({
 // An unknown severity is treated as high so it can never pass silently.
 function wordSeverity(value) {
   if (!isText(value)) return { severity: 'high', reportedSeverity: 'unknown' };
-  return { severity: SEVERITY_WORDS[value.toLowerCase()] ?? 'high', reportedSeverity: value };
+  const key = value.toLowerCase();
+  return { severity: Object.hasOwn(SEVERITY_WORDS, key) ? SEVERITY_WORDS[key] : 'high', reportedSeverity: value };
 }
 
 function cvssSeverity(score) {
   if (!/^\d+(?:\.\d+)?$/.test(score)) return null;
   const value = Number(score);
-  if (value > 10) return null;
+  // The CVSS bands start at 0.1; a lower score says nothing about severity.
+  if (value < 0.1 || value > 10) return null;
   if (value >= 9) return 'critical';
   if (value >= 7) return 'high';
   if (value >= 4) return 'medium';
@@ -447,6 +458,14 @@ function parseOsv(json) {
 
 const GHSA = /GHSA-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}/;
 
+// The GHSA id in the advisory url, else the npm advisory number.
+function npmAdvisory(via) {
+  const ghsa = isText(via.url) ? GHSA.exec(via.url)?.[0] : undefined;
+  if (ghsa !== undefined) return ghsa;
+  if (Number.isSafeInteger(via.source) && via.source >= 0) return `npm-${via.source}`;
+  return reject('npm audit advisory without a GHSA id or source');
+}
+
 // npm reports no installed version; it comes from the audited head lockfile.
 function parseNpmAudit(json, context) {
   if (!isObject(json) || !isObject(json.vulnerabilities) || 'error' in json || 'message' in json) {
@@ -458,12 +477,12 @@ function parseNpmAudit(json, context) {
     if (!isObject(entry) || !Array.isArray(entry.via)) reject('npm audit vulnerability');
     for (const via of entry.via) {
       if (typeof via === 'string') continue;
-      if (!isObject(via) || (!isText(via.url) && via.source === undefined)) reject('npm audit advisory');
+      if (!isObject(via)) reject('npm audit advisory');
+      const advisory = npmAdvisory(via);
       installed ??= JSON.parse(context.headText()).packages;
       const versions = unique((Array.isArray(entry.nodes) ? entry.nodes : [])
         .map((node) => (isObject(installed) ? installed[node]?.version : undefined)));
       if (versions.length === 0 || !versions.every(isText)) reject('npm audit node without an installed version');
-      const advisory = (isText(via.url) ? GHSA.exec(via.url)?.[0] : undefined) ?? `npm-${via.source}`;
       for (const version of versions) {
         findings.push({
           package: isText(via.name) ? via.name : key,
@@ -487,7 +506,7 @@ function parsePnpmAudit(json) {
       reject('pnpm audit advisory');
     }
     const versions = unique(advisory.findings.map((finding) => finding?.version));
-    if (!versions.every(isText)) reject('pnpm audit finding version');
+    if (versions.length === 0 || !versions.every(isText)) reject('pnpm audit advisory without a finding version');
     const patched = typeof advisory.patched_versions === 'string'
       ? /^>=([0-9][0-9A-Za-z.+-]*)$/.exec(advisory.patched_versions)
       : null;
@@ -506,16 +525,24 @@ function parsePnpmAudit(json) {
 }
 
 // `--no-call-analysis=all` because call analysis can run build scripts;
-// `--ignore-pnpmfile` stops `.pnpmfile.cjs` hooks from running.
+// `--ignore-pnpmfile` stops `.pnpmfile.cjs` hooks from running. `exits` are
+// the codes whose output is read; `errorExits` are those that can also mean
+// the tool failed.
 const TOOL_ADAPTERS = Object.freeze({
   'osv-scanner': Object.freeze({
     args: (lockfile) => ['scan', 'source', '--format', 'json', '--no-resolve', '--no-call-analysis=all', '-L', lockfile],
     exits: Object.freeze([0, 1]),
+    errorExits: Object.freeze([]),
     parse: parseOsv,
   }),
-  npm: Object.freeze({ args: () => ['audit', '--json'], exits: Object.freeze([0, 1]), parse: parseNpmAudit }),
+  npm: Object.freeze({
+    args: () => ['audit', '--json'], exits: Object.freeze([0, 1]), errorExits: Object.freeze([1]), parse: parseNpmAudit,
+  }),
   pnpm: Object.freeze({
-    args: () => ['audit', '--json', '--ignore-pnpmfile'], exits: Object.freeze([0, 1]), parse: parsePnpmAudit,
+    args: () => ['audit', '--json', '--ignore-pnpmfile'],
+    exits: Object.freeze([0, 1]),
+    errorExits: Object.freeze([1]),
+    parse: parsePnpmAudit,
   }),
 });
 
@@ -608,8 +635,9 @@ const findingOrder = (a, b) => byteOrder(a.file, b.file)
 
 async function checkUnit(root, baseSha, unit, { env, timeoutMs, platform }) {
   const record = (status, tool, reason) => ({ ecosystem: unit.ecosystem, file: unit.file, status, tool, reason });
-  if (unit.kind === 'manifest') return { unit: record('not-verified', null, NO_LOCKFILE), findings: [] };
+  // On an unsupported platform every unit, tool-less ones included, gets the platform reason.
   if (!processGroupsSupported(platform)) return { unit: record('not-verified', null, UNSUPPORTED_PLATFORM), findings: [] };
+  if (unit.kind !== 'lockfile') return { unit: record('not-verified', null, unit.reason), findings: [] };
   const lockfile = basename(unit.file);
   const cwd = joinPosix(root, dirname(unit.file));
   const context = { headText: () => readFileSync(joinPosix(root, unit.file), 'utf8') };
@@ -778,7 +806,7 @@ const HEADER_FIELDS = Object.freeze([
     DIGEST_PATTERN.test(value) || UNAVAILABLE_PATTERN.test(value) ? value : undefined
   )],
   ['dependencyFilesDigest', 'Dependency files digest', (value) => (DIGEST_PATTERN.test(value) ? value : undefined)],
-  ['dependencyChanged', 'Dependency change', (value) => ({ yes: true, no: false })[value]],
+  ['dependencyChanged', 'Dependency change', (value) => (value === 'yes' ? true : value === 'no' ? false : undefined)],
 ]);
 
 export function parseDependencyScanArtifact(text) {
