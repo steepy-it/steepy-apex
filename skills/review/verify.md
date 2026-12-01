@@ -75,6 +75,16 @@ sources are the accepted goal's `notes:` and accepted loop-ledger fields.
 Boolean candidate facts describe the retained branch: committed attempts update that state and
 discarded review-fix attempts leave the prior retained verifier result unchanged.
 
+**Security review report.** Regular Gear-3 review only; Gear 4 has no security review. Confirm the
+accepted `security-review` report records `Status: Approved`; otherwise the review cannot approve.
+Copy its `## For the human` section into the review report. For each `### Decision required` item,
+manual drive asks the human one question: accept the risk, or change library in new work. Record the
+answer under `## Security decisions` as `- <advisory> — accepted risk: <reason>` or
+`- <advisory> — change library in new work`. Any `change library` answer keeps the review from
+approving. Autopilot never asks: it records `- <advisory> — pending`. Show each `### Not verified`
+item with its install hint; it needs no decision. When the report has no decision item, record
+`- none`.
+
 **Insight sweep — run it always.** Work discovers knowledge as well as changing it. Use only sources
 available in the active inventory:
 

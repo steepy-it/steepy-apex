@@ -40,12 +40,15 @@ required:
   criteria: <criteria-path>
   task-results: <task-result-index-path>
   branch-diff: <branch-diff-path>
+  security-review: <security-review-path>
 onDemand: none
 ```
 
 Do not hand review the full plan or source spec. Before emitting this envelope, validate the index's
 canonical header grammar, its three metadata paths, the criteria artifact's canonical `Source` and
 `Heading` attribution against that metadata, and that `branch-diff` is the unmodified aggregate diff.
+Also validate that `security-review` is exactly `.apex/work/tasks/<plan-basename>/security-review.md`
+and that this report records `Status: Approved`.
 
 **Verify the handoff before claiming completion.** The review phase parses
 `task-result-index.md` against the plan before it can build anything. Manual-drive bullets must

@@ -211,8 +211,11 @@ test('chain skills: byte-identical canonical manual handoff contract', () => {
     'active harness',
   ]) assert.ok(block.includes(phrase), `manual block must contain ${phrase}`);
   assert.match(block, /fails closed\s+without discovery/);
-  assert.match(block, /Gear-3 implement → review\s+maps `criteria`, `task-results`, `branch-diff`/);
+  assert.match(block, /Gear-3 implement → review\s+maps `criteria`, `task-results`, `branch-diff`,\s+`security-review`;/);
   assert.match(block, /No child inherits general\s+`\.apex\/work\/\*\*` access/);
+  assert.match(block, /Regular review retains its required criteria, branch diff and security review\./);
+  assert.doesNotMatch(block, /Security decisions/,
+    'the security-decisions bound-content rule belongs to review finish.md, not the shared block');
 });
 
 test('chain skills: canonical workflow-header phase identity includes the Gear-4 goal contract', () => {
@@ -243,7 +246,7 @@ test('chain skills: every declared transition emits exactly the destination acce
     ['plan', [['spec']]],
     ['implement', [['spec'], ['plan', 'source-spec']]],
     ['review', [
-      ['branch-diff', 'criteria', 'task-results'],
+      ['branch-diff', 'criteria', 'security-review', 'task-results'],
       ['goal', 'loop-ledger'],
     ]],
   ]);
@@ -251,7 +254,7 @@ test('chain skills: every declared transition emits exactly the destination acce
     ['Gear-2 brainstorm → implement', 'implement', ['spec']],
     ['brainstorm → plan', 'plan', ['spec']],
     ['plan → implement', 'implement', ['plan', 'source-spec']],
-    ['Gear-3 implement → review', 'review', ['branch-diff', 'criteria', 'task-results']],
+    ['Gear-3 implement → review', 'review', ['branch-diff', 'criteria', 'security-review', 'task-results']],
     ['loop-engineer → review', 'review', ['goal', 'loop-ledger']],
   ];
   for (const [transition, destination, emitted] of transitions) {
@@ -264,7 +267,7 @@ test('chain skills: every declared transition emits exactly the destination acce
       `${transition} must equal one mutually exclusive destination role alternative`
     );
   }
-  assert.match(block, /regular Gear-3 `review` has required `criteria`, `task-results`, and `branch-diff`, `onDemand: none`/);
+  assert.match(block, /regular Gear-3 `review` has required `criteria`, `task-results`, `branch-diff` and `security-review`, `onDemand: none`/);
   assert.match(block, /Gear-4 `review` has required `goal` and `loop-ledger`, `onDemand: none`/);
   assert.match(block, /fresh `loop-engineer` has required `goal`, `onDemand: none`[\s\S]*resume[\s\S]*`loop-ledger` on demand/);
   assert.match(block, /mutually exclusive[\s\S]*never (?:merge|merged) or infer/i);
@@ -450,7 +453,7 @@ test('implement: hands off to review with the exact minimal review capability', 
     'Step 5 must require the handoff message to carry the input paths'
   );
   assert.doesNotMatch(step5, /required:\n\s+plan:/, 'review must not receive the full plan');
-  assert.match(step5, /required:\n\s+criteria: <criteria-path>\n\s+task-results: <task-result-index-path>\n\s+branch-diff: <branch-diff-path>\nonDemand: none/);
+  assert.match(step5, /required:\n\s+criteria: <criteria-path>\n\s+task-results: <task-result-index-path>\n\s+branch-diff: <branch-diff-path>\n\s+security-review: <security-review-path>\nonDemand: none/);
   assert.match(step5, /\.apex\/work\/tasks\/<plan-basename>\/task-result-index\.md/, 'handoff names the verified task-result-index path');
   assert.match(step5, /starts from those files, not from this conversation'?s memory/);
 });
@@ -701,13 +704,13 @@ test('implement: multi-task parent state contains envelopes only while durable a
 });
 
 test('review: valid user-invocable skill, verifies bounded work artifacts and stable docs', () => {
-  checkSkill('review', ['task-results', 'branch-diff', 'validate-hub.mjs', 'testing-and-checklist.md']);
+  checkSkill('review', ['task-results', 'branch-diff', 'security-review', 'validate-hub.mjs', 'testing-and-checklist.md']);
 });
 
 test('review: verifies bounded local work artifacts and promotion of durable knowledge', () => {
   const text = skillText('review');
   assert.match(text, /manual[^]*criteria[^]*task-result[^]*diff/i);
-  assert.match(text, /Eagerly read exactly the accepted `criteria`, `task-results`, and\n`branch-diff` artifacts/);
+  assert.match(text, /Eagerly read exactly the accepted `criteria`, `task-results`,\s+`branch-diff` and\s+`security-review` artifacts/);
   assert.match(text, /stable routing inputs normally:[^]*`\.apex\/_INDEX\.md`[^]*`\.apex\/testing-and-checklist\.md`/);
   assert.match(text, /If the work changed a durable convention, standard, domain term, architecture decision, user-facing workflow, or README behavior, verify that the durable knowledge was promoted into stable versioned docs/);
   assert.match(text, /Specs and plans themselves are not sufficient evidence of durable documentation\./);
@@ -1128,7 +1131,7 @@ test('review: autopilot manifest and manual capability inventories are authorita
   const manualBranch = step0.match(/\*\*Manual\/no-manifest[^]*?(?=\n\n|\n- \*\*)/)?.[0];
   assert.ok(manualBranch, 'review Step 0 must preserve a local manual/no-manifest branch');
   assert.match(manualBranch, /manual handoff/i);
-  assert.match(manualBranch, /criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(manualBranch, /criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
 
   const step1 = sectionBetween(text, '### Step 1', '### Step 2');
   for (const inventory of [
@@ -1143,7 +1146,7 @@ test('review: autopilot manifest and manual capability inventories are authorita
   assert.match(step1, /exclude[^.]*per-task transcripts[^.]*conversations/i,
     'review must exclude per-task transcripts and conversations');
   assert.match(step1, /Manual drive/i, 'Step 1 must explicitly define manual review loading');
-  assert.match(step1, /Eagerly read exactly[^]*criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(step1, /Eagerly read exactly[^]*criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
   assert.match(step1, /each required modular core[^.]*mini-routing table/i,
     'manifest-backed review must inspect every required modular core mini-routing table');
   assert.match(step1, /required\s+criteria[^.]*task(?:\/result|-result) index[^.]*branch diff/i,
@@ -1163,7 +1166,7 @@ test('review: autopilot manifest and manual capability inventories are authorita
   const checklist = sectionBetween(text, '## Checklist', '## Procedure');
   const regularChecklist = checklist.replace(/\(gear 4:[^)]*\)/giu, '');
   assert.match(checklist,
-    /manual[^\n]*criteria[^\n]*task-result index[^\n]*branch diff[^\n]*stable routed inputs/i,
+    /manual[^\n]*criteria[^\n]*task-result index[^\n]*branch diff \+ security review report \+ stable routed inputs/i,
     'regular manual review must name its exact bounded inventory');
   assert.match(checklist, /gear 4[^\n]*goal contract[^\n]*loop ledger/i,
     'the mutually exclusive Gear-4 inventory must remain explicit');
@@ -1717,7 +1720,7 @@ test('manual publication contract covers each exact resume capability and every 
     ['implement-2-direct', 'spec', 'task-results', 'progress-ledger', 'brainstorm', 'implement', 'none'],
     ['implement-2-plan', 'plan', 'task-results', 'source-spec,progress-ledger', 'plan', 'implement', 'none'],
     ['implement-3', 'plan', 'task-results', 'source-spec,progress-ledger', 'plan', 'implement', 'review'],
-    ['review-3', 'task-results', 'review-report', 'criteria,branch-diff', 'implement', 'review', 'none'],
+    ['review-3', 'task-results', 'review-report', 'criteria,branch-diff,security-review', 'implement', 'review', 'none'],
   ];
   const allowed = new Map([
     ['READY/absent', 'fresh-create'], ['READY/DRAFT', 'resume-work'],
@@ -2052,10 +2055,10 @@ test('review: manual entry is capability-bounded and fails closed without artifa
   const text = skillText('review');
   const step0 = sectionBetween(text, '### Step 0', '### Ceremony');
   const step1 = sectionBetween(text, '### Step 1', '### Step 2');
-  assert.match(step0, /manual handoff[^]*accepts exactly[^]*criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(step0, /manual handoff[^]*accepts exactly[^]*criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
   assert.match(step0, /pathless recovery[^]*(?:headers only|header-only)[^]*task-result index(?:es)?[^]*require[^]*selection/i);
   assert.match(step0, /explicit[^]*(?:malformed|stale|failure)[^]*never[^]*fall(?:s)? back/i);
-  assert.match(step1, /eagerly read[^]*exactly[^]*criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(step1, /eagerly read[^]*exactly[^]*criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
   assert.doesNotMatch(step1, /Identify the spec under review|most recent dated/);
   assert.match(step1, /Never locate or read the spec, plan, progress ledger/i);
   assert.match(step1, /task briefs/);
@@ -2858,4 +2861,73 @@ test('reviewer recovery gates the security review and binds it before the final 
   assert.match(text, /after a rerun, with `--previous-state <exact-old-prefix>`/);
   assert.match(text, /A rerun uses the next security iteration/);
   assert.match(text, /Final `begin` and `verify-handoff` refuse a missing or unapproved security gate, a changed scan or report, and dependency files that changed after the bound scan/);
+});
+
+// The review phase takes the security review report as its fourth required role. Like the Step 4
+// locks above, these read the owning step files directly, so a checklist line in SKILL.md cannot
+// satisfy a step-file rule on its own.
+const reviewFile = (file) => readFileSync(join(skillsDir, 'review', file), 'utf8');
+
+test('implement hands the approved security review report to review', () => {
+  assert.match(skillHead('implement'),
+    /^- \[ \] Gear 3 only: hand off to the `review` skill with only criteria \+ task-results \+ branch-diff \+ security-review$/m);
+  const step5 = flat(sectionBetween(implementFile('finish.md'), '**Gear 3 only.**', '**Verify the handoff'));
+  assert.match(step5, /Before emitting this envelope, validate [^]*Also validate that `security-review` is exactly `\.apex\/work\/tasks\/<plan-basename>\/security-review\.md` and that this report records `Status: Approved`\./);
+});
+
+test('review entry accepts the security review report and reads it only through its role', () => {
+  const entry = reviewFile('entry.md');
+  const step0 = flat(sectionBetween(entry, '**Manual/no-manifest:**', '- **Artifact present:**'));
+  assert.match(step0, /Regular Gear-3 review fresh entry accepts exactly `criteria`, `task-results`, `branch-diff` and `security-review` with `onDemand: none`;/);
+  assert.match(step0, /Validate that the `security-review` path is exactly `security-review\.md` in the index's task directory\./);
+  const manual = flat(sectionBetween(entry, '**Manual drive, regular Gear 3:**', '**Autopilot:**'));
+  assert.match(manual, /Eagerly read exactly the accepted `criteria`, `task-results`, `branch-diff` and `security-review` artifacts\. The security review report is the one review artifact this phase may read, and only through this role\. Never locate or read the spec, plan, progress ledger, task briefs, task reports, task reviews, sibling work files, transcripts, or conversations\./);
+  const autopilot = flat(sectionBetween(entry, '**Autopilot:** use the validated phase manifest', 'For each required modular core'));
+  assert.match(autopilot, /Its `required` inventory must provide the success-criteria source, task\/result index, aggregate diff, security review report, relevant standards, and test commands\./);
+});
+
+test('review Step 2 checks the security review report and records the security decisions', () => {
+  const step2 = sectionBetween(reviewFile('verify.md'), '### Step 2', '### Step 3');
+  const security = step2.indexOf('**Security review report.**');
+  assert.ok(security !== -1, 'Step 2 must carry the Security review report paragraph');
+  assert.ok(security < step2.indexOf('**Insight sweep'), 'the security paragraph must come before the insight sweep');
+  const text = flat(sectionBetween(step2, '**Security review report.**', '**Insight sweep'));
+  assert.match(text, /^\*\*Security review report\.\*\* Regular Gear-3 review only; Gear 4 has no security review\./);
+  assert.match(text, /Confirm the accepted `security-review` report records `Status: Approved`; otherwise the review cannot approve\./);
+  assert.match(text, /Copy its `## For the human` section into the review report\./);
+  assert.match(text, /For each `### Decision required` item, manual drive asks the human one question: accept the risk, or change library in new work\./);
+  assert.match(text, /Record the answer under `## Security decisions` as `- <advisory> — accepted risk: <reason>` or `- <advisory> — change library in new work`\./);
+  assert.match(text, /Any `change library` answer keeps the review from approving\./);
+  assert.match(text, /Autopilot never asks: it records `- <advisory> — pending`\./);
+  assert.match(text, /Show each `### Not verified` item with its install hint; it needs no decision\./);
+  assert.match(text, /When the report has no decision item, record `- none`\./);
+});
+
+test('review finish keeps the security decisions in the report and in front of the human', () => {
+  const finish = reviewFile('finish.md');
+  const step4 = flat(sectionBetween(finish, '### Step 4', '### Step 5'));
+  assert.match(step4, /A regular review report always contains `## Security decisions` \(Step 2\), even when it holds only `- none`\./);
+  assert.match(step4, /The report's bound content, the content the recorded approval and verification are bound to for the exact-pair resume and no-op checks, excludes the body of `## Security decisions`; every other byte stays bound\./);
+  assert.match(step4, /\*\*Human action:\*\* inspect the evidence, decide every `pending` item under `## Security decisions`, then choose the version-bump\/PR action in Step 5\./);
+  assert.doesNotMatch(step4, /\*\*Human action:\*\* inspect the evidence and choose the version-bump\/PR action/);
+  assert.match(step4, /When any `## Security decisions` item is `pending`, end the one-line verdict with `; security decision pending: <advisory IDs>`\./);
+});
+
+test('review Step 5 asks each pending security decision before the version bump', () => {
+  const step5 = sectionBetween(reviewFile('finish.md'), '### Step 5', null);
+  const pending = step5.indexOf('**Pending security decisions:**');
+  assert.ok(pending !== -1, 'Step 5 must carry the pending security decisions paragraph');
+  assert.ok(pending < step5.indexOf('**Applicability check:**'), 'pending decisions must be asked before the applicability check');
+  const text = flat(sectionBetween(step5, '**Pending security decisions:**', '**Applicability check:**'));
+  assert.match(text, /if the report's `## Security decisions` holds a `pending` item, ask the human one question per item: accept the risk, or change library in new work\./);
+  assert.match(text, /Replace `pending` with the answer in that section only \(`accepted risk: <reason>` or `change library in new work`\), leaving every other byte of the report unchanged\./);
+  assert.match(text, /A `change library` decision stops Step 5 here: no bump and no PR\./);
+});
+
+test('review checklist names the security review report and the security decisions', () => {
+  const checklist = sectionBetween(skillHead('review'), '## Checklist', '## Procedure');
+  assert.match(checklist,
+    /^- \[ \] Regular review: confirm the security review report records `Status: Approved`, copy its `## For the human` section and fill `## Security decisions`: ask in manual drive, `pending` in autopilot, asked at Step 5 \(Steps 2 and 5\)$/m);
+  assert.ok(checklist.indexOf('`## Security decisions`') < checklist.indexOf('Sweep unpromoted insights'),
+    'the checklist follows the Step 2 order: security report before the insight sweep');
 });
