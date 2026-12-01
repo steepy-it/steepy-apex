@@ -613,7 +613,7 @@ test('implement: final review consumes a deterministic criteria-only artifact, n
 });
 
 test('implement: durable artifacts and exact four-field child envelopes keep detail off the parent context', () => {
-  const files = ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md'];
+  const files = ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md'];
   const texts = files.map((file) => skillFile('implement', file));
   const envelope = [
     'status: <enum>',
@@ -645,6 +645,7 @@ test('artifact-first child contracts share ordered fields while status domains a
     ['implementer-prompt.md', 'implementer'],
     ['task-reviewer-prompt.md', 'reviewer'],
     ['final-review-prompt.md', 'reviewer'],
+    ['security-review-prompt.md', 'reviewer'],
   ];
   const orderedFields = ['status', 'artifact', 'changed-paths', 'signals'];
   const envelopeShape = /^[ \t]*status: <[^\n]+>\n[ \t]*artifact: <[^\n]+>\n[ \t]*changed-paths: (?:<[^\n]+>|none)\n[ \t]*signals: <[^\n]+>$/m;
@@ -1554,6 +1555,7 @@ test('every reviewer prompt sets an explicit model tier (never a bare general-pu
   const prompts = [
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
+    ['implement', 'security-review-prompt.md'],
     ['loop-engineer', 'loop-final-review-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1574,6 +1576,7 @@ test('reviewer prompts use abstract tiers only — no concrete model ids (single
   const prompts = [
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
+    ['implement', 'security-review-prompt.md'],
     ['loop-engineer', 'loop-final-review-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1591,6 +1594,7 @@ test('the four non-loop prompt templates keep the D1 harness-neutral dispatch co
     ['implement', 'implementer-prompt.md'],
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
+    ['implement', 'security-review-prompt.md'],
     ['discovery', 'explore-surface-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -2588,7 +2592,7 @@ test('reviewer recovery ships only the v2 schema and has no response-only correc
   assert.equal(schema.additionalProperties, false);
   assert.deepEqual(schema.required, ['status', 'artifact', 'signals']);
   for (const file of ['SKILL.md', 'autopilot-protocol.md']) assert.match(skillFile('implement', file), /reviewer-recovery\.md/);
-  for (const file of ['task-reviewer-prompt.md', 'final-review-prompt.md']) {
+  for (const file of ['task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md']) {
     const prompt = skillFile('implement', file);
     assert.doesNotMatch(prompt, /changed-paths: <comma/);
     assert.match(prompt, /artifacts is required and excluded from `changed-paths`/);
@@ -2619,7 +2623,7 @@ test('receipt protocol selects semantic transport and records exact restart capa
 });
 
 test('autopilot prompts specify only status, artifact, signals; manual drive keeps four fields', () => {
-  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md']) {
+  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md']) {
     const text = skillFile('implement', file);
     assert.match(text, /status[^]*artifact[^]*signals/);
     assert.match(text, /changed-paths:/, 'manual-drive grammar remains documented');
@@ -2648,7 +2652,7 @@ test('autopilot sections carry no four-field example and mixed files label manua
   const review = skillText('review');
   assert.doesNotMatch(sectionBetween(review, '**Autopilot preflight:**', '**Manual/no-manifest:**'), /legacy|protocol 1/i);
   const field = /^\s*(?:status|artifact|changed-paths|signals): /;
-  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md']) {
+  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md']) {
     const lines = skillFile('implement', file).split('\n');
     const where = (i) => (file === 'SKILL.md' ? skillLine('implement', i) : `${file}:${i + 1}`);
     const fourField = [], threeField = [];
@@ -2678,7 +2682,7 @@ test('security review prompt locks the dispatch, contracts, checklist, scan rule
   for (const placeholder of ['MANIFEST_FILE', 'BRANCH_DIFF', 'DEPENDENCY_SCAN', 'SECURITY_RULES', 'SECURITY_REVIEW_FILE', 'SECURITY_ISSUE_FILE']) {
     assert.ok(text.includes(`[${placeholder}]`), `placeholder [${placeholder}]`);
   }
-  assert.match(text, /after the dependency scan[^]*before[^]*`final-review`|before[^]*`final-review`/i);
+  assert.match(text, /after the dependency scan[^]*before[^]*`final-review`/i);
   assert.match(text, /harness provides a task\/subagent tool/i);
   assert.match(text, /degradation/i);
   assert.match(text, /autopilot[^]*status, artifact, signals[^]*`changed-paths`[^\n]*malformed/i);
@@ -2696,15 +2700,15 @@ test('security review prompt locks the dispatch, contracts, checklist, scan rule
   ]) assert.ok(text.includes(category), `checklist category: ${category}`);
   assert.match(text, /no code[^]*(docs|prose)[^]*no secret[^]*no insecure\s+config[^]*approve/i);
   assert.match(text, /every CVE fact[^]*scan report[^]*never look up or invent/i);
-  assert.match(text, /`blocking` row is an issue/);
-  assert.match(text, /osv-scanner first/);
+  assert.match(text, /rows whose `Category` is `blocking` are an issue/);
+  assert.match(text, /`brew install osv-scanner`[^]*first/);
   assert.match(text, /Critical[^]*Important[^]*Minor/);
-  assert.match(text, /ISSUES_FOUND[^]*only[^]*Critical or Important[^]*`blocking`/i);
+  assert.match(text, /ISSUES_FOUND[^]*only[^]*any Critical or Important\s+finding[^]*`blocking`/i);
   assert.match(text, /never turn `APPROVED` into `ISSUES_FOUND`/);
   assert.match(text, /## For the human\n\n\s*### Decision required\n\s*- /);
   assert.match(text, /### Not verified\n\s*- /);
   assert.match(text, /### Pre-existing\n\s*- /);
-  assert.match(text, /`- none` when empty|`- none`/);
+  assert.match(text, /write\s+`- none` under\s+one that is empty/);
   assert.match(text, /Status: Approved|Status is Approved/);
   for (const signal of ['security:clean', 'security:issues', 'security:human-decision', 'security:unverified']) {
     assert.ok(text.includes(`\`${signal}\``), signal);
@@ -2715,6 +2719,24 @@ test('security review prompt locks the dispatch, contracts, checklist, scan rule
     assert.ok(text.includes(entry), `ignore-list entry: ${entry}`);
   }
   assert.match(text, /adds to a dependency-scanner ignore list[^]*Important/i);
+  // Review fix: signals grammar, scan routing, install hint, template fence.
+  assert.match(text, /security:clean, security:unverified/);
+  assert.match(text, /comma and a space/);
+  assert.match(text, /`security:clean` with\s+APPROVED[^]*`security:issues` with ISSUES_FOUND/);
+  assert.match(text, /BLOCKED or NEEDS_CONTEXT[^]*`none`/);
+  assert.match(text, /rows whose `Category` is `blocking`/);
+  assert.match(text, /rows whose `Category` is `human-decision`[^]*`### Decision required`/);
+  assert.match(text, /rows whose `Change` is `pre-existing`[^]*`### Pre-existing`/);
+  assert.match(text, /units whose `Status` is `not verified`[^]*`### Not verified`/);
+  assert.match(text, /any other `report` row \(change `added`, `updated` or `unknown`\) is a Minor finding/i);
+  assert.match(text, /scan has no install hint[^]*`brew install osv-scanner`[^]*https:\/\/github\.com\/google\/osv-scanner[^]*`add a lockfile`/);
+  assert.match(text, /~~~markdown\n\s*## For the human[^]*### Pre-existing\n[^]*\n\s*~~~/);
+  // Shared prompt contracts that fit this prompt.
+  assert.match(text, /exactly four fields/i);
+  assert.match(text, /no .*commits.*tests.*prose concern details.*diff.*report.*test transcript/is);
+  assert.match(text, /artifacts is required and excluded from `changed-paths`/);
+  assert.doesNotMatch(text, /changed-paths: <comma/);
+  assert.ok(text.indexOf('Manual drive uses') < text.indexOf('changed-paths: none'), 'manual label comes before the four-field example');
 });
 
 test('implement checklist runs the dependency scan and security review before the final review', () => {

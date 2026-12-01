@@ -73,16 +73,20 @@ Subagent (reviewer):
 
     ## Dependency scan
     Take every CVE fact from the scan report; never look up or invent one. Handle each row by its kind:
-    - A `blocking` row is an issue. Name the version to move to.
-    - `human-decision` rows go under `### Decision required`.
-    - `pre-existing` rows go under `### Pre-existing`.
-    - `not verified` units go under `### Not verified`, with the install hint, osv-scanner first.
-    - `report` rows whose change is `added` or `updated` are Minor findings.
+    - Findings rows whose `Category` is `blocking` are an issue. Name the version to move to.
+    - Findings rows whose `Category` is `human-decision` go under `### Decision required`.
+    - Findings rows whose `Change` is `pre-existing` go under `### Pre-existing`.
+    - Ecosystems units whose `Status` is `not verified` go under `### Not verified`.
+    - Any other `report` row (change `added`, `updated` or `unknown`) is a Minor finding.
+
+    The scan has no install hint, so write one from the unit's `Reason`: `brew install osv-scanner`
+    (or https://github.com/google/osv-scanner) first, or `add a lockfile` when the reason says there
+    is no lockfile to audit.
 
     ## Calibration
     Rate each finding Critical, Important or Minor, on the task-reviewer scale. Flag real
     vulnerabilities with `file:line` evidence, not style or hypothetical hardening. Return
-    ISSUES_FOUND only for a Critical or Important code finding or a `blocking` scan row. Items for
+    ISSUES_FOUND only for any Critical or Important finding or a `blocking` scan row. Items for
     the human never turn `APPROVED` into `ISSUES_FOUND`. Approve when there is no real gap.
 
     ## Durable findings and response
@@ -92,6 +96,7 @@ Subagent (reviewer):
     `Status: Issues Found`). End the file with this exact section; keep every sub-heading and write
     `- none` under one that is empty:
 
+    ~~~markdown
     ## For the human
 
     ### Decision required
@@ -102,6 +107,7 @@ Subagent (reviewer):
 
     ### Pre-existing
     - `<advisory>` — `<package>@<version>` (<severity>, fixed: <version|none>)
+    ~~~
 
     If Issues Found, also write the complete actionable set to authoritative
     `.apex/work/tasks/<plan-basename>/security-review-issues.md` ([SECURITY_ISSUE_FILE]): every code
@@ -116,8 +122,11 @@ Subagent (reviewer):
     In autopilot, return only status, artifact, signals. Allowed status values are
     APPROVED | ISSUES_FOUND | BLOCKED | NEEDS_CONTEXT. For APPROVED, BLOCKED, or NEEDS_CONTEXT,
     `artifact` is [SECURITY_REVIEW_FILE]; for ISSUES_FOUND it is [SECURITY_ISSUE_FILE]. `signals` is
-    a comma-separated list of `security:clean`, `security:issues`, `security:human-decision` (any
-    Decision required item) and `security:unverified` (any Not verified item), or `none`.
+    one or more IDs separated by a comma and a space, or `none`. Start with `security:clean` with
+    APPROVED or `security:issues` with ISSUES_FOUND. Then add `security:human-decision` (any Decision
+    required item) and `security:unverified` (any Not verified item) when they apply. Example:
+    `security:clean, security:unverified`. For BLOCKED or NEEDS_CONTEXT use `none`, or only the two
+    human signals.
 
     Manual-drive response:
     status: <enum>
