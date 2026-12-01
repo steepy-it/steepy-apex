@@ -22,7 +22,7 @@ Turn an idea into a local working spec informed by the hub. Do not write code or
 5. Finalize the approved draft — fold in the review changes; the header stays `status: DRAFT` until the approval gate passes.
 5.5. Self-review the spec inline — free gate, gear 2 and 3 (Step 5.5).
 6. Validate the stable hub with `validate-hub.mjs` (deterministic gate).
-7. Human review gate — ask the user to review the written spec, then choose drive mode: manual or autopilot (gear 3).
+7. Human review gate — ask the user to review the written spec, then run the dependency scan preflight, then choose drive mode: manual or autopilot (gear 3).
 8. Hand Gear 2 directly to `implement`; hand Gear 3 to `plan` (Step 8).
 
 ## Procedure

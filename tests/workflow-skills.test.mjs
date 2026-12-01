@@ -901,6 +901,36 @@ test('brainstorm: gear-3 spec gate is a human review, not a subagent', () => {
   assert.doesNotMatch(step7, /Dispatch a fresh/i, 'Step 7 must not dispatch a subagent reviewer');
 });
 
+test('brainstorm: Step 7 runs the dependency scan preflight on gear-3 approval, before READY and the drive-mode question', () => {
+  const text = skillText('brainstorm');
+  const step7 = sectionBetween(text, '### Step 7', '### Step 8');
+  const heading = '#### Dependency scan preflight (gear 3, on approval)';
+  assert.ok(step7.includes(heading), 'Step 7 must carry the dependency scan preflight subsection');
+  const preflight = sectionBetween(step7, heading, '#### Drive mode');
+  assert.ok(step7.indexOf(heading) < step7.indexOf('#### Drive mode'), 'the preflight must come before the drive-mode subsection');
+  assert.ok(step7.indexOf(heading) > step7.indexOf('status: READY'), 'the preflight subsection follows the approval text that publishes READY');
+  assert.match(step7, /before the spec is published `READY`/i, 'the preflight must run before the spec is published READY');
+  assert.match(preflight, /node <engine-root>\/scripts\/dependency-scan\.mjs preflight --repo-root \./, 'the preflight must run the engine script');
+  assert.match(preflight, /no scan and makes no network call/i, 'the preflight must state it scans nothing and uses no network');
+  assert.match(preflight, /`allCovered: true`[^\n]*ask nothing/i, 'full coverage must ask nothing');
+  assert.match(preflight, /osv-scanner first/i, 'suggestions must list osv-scanner first');
+  assert.match(preflight, /ask once/i, 'the choice is asked once');
+  assert.match(preflight, /\*\*install and recheck\*\*/, 'install and recheck must be a choice');
+  assert.match(preflight, /\*\*proceed without\*\*/, 'proceed without must be a choice');
+  assert.match(preflight, /\*\*stop\*\*[^\n]*`DRAFT`/, 'stop must leave the spec DRAFT');
+  assert.match(preflight, /explicit request/i, 'a suggested command runs only on the explicit user request');
+  assert.match(preflight, /rerun the preflight/i, 'install and recheck must rerun the preflight');
+  assert.match(preflight, /## Dependency scan preflight/, 'proceed without must record a spec section');
+  assert.ok(preflight.includes('- **Unverified ecosystems accepted:** <comma-separated ecosystem names>'),
+    'the accepted-ecosystems line must keep the exact wording implement reads');
+  assert.match(preflight, /never remembered across runs/i, 'the choice must not be remembered across runs');
+  assert.match(preflight, /never installs anything on its own/i, 'steepy-apex must never install on its own');
+  assert.match(step7, /preflight belongs to the gear-3 approval, not to the drive choice/i, 'the preflight must stay out of the drive choice');
+  const checklist = sectionBetween(skillText('brainstorm'), '## Checklist', '## Procedure');
+  assert.match(checklist, /review the written spec, then run the dependency scan preflight, then choose drive mode/i,
+    'checklist item 7 must order review, preflight, drive mode');
+});
+
 test('brainstorm: Step 7 offers the drive-mode choice — manual default, autopilot launches the conductor', () => {
   const text = skillText('brainstorm');
   const step7 = sectionBetween(text, '### Step 7', '### Step 8');
