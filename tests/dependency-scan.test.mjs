@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import {
   accessSync,
   constants,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -15,7 +16,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   DEPENDENCY_FILES,
@@ -260,28 +261,138 @@ test('fixedFromRange reads a fixed version only from one unambiguous npm clause'
   assert.equal(fixedFromRange('<4.17.21-rc.1', '4.17.20', 'npm'), 'none');
   assert.equal(fixedFromRange('', '1.0.0', 'npm'), 'none');
   assert.throws(() => fixedFromRange('<1.0.0', '0.5.0', 'cobol'), /unknown range syntax/);
+  assert.equal(fixedFromRange('>=1.0.0,<1.2.3', '1.1.0', 'npm'), 'none', 'a comma is not an npm conjunction');
   for (const key of ['constructor', '__proto__', 'toString']) {
     assert.throws(() => fixedFromRange('<1.0.0', '0.5.0', key), /unknown range syntax/, key);
   }
 });
 
-test('DEPENDENCY_FILES is a frozen table of the JavaScript lockfiles and their manifest', () => {
+test('fixedFromRange reads composer ranges with | between clauses and , between comparators', () => {
+  const range = '>=7,<7.4.5|>=4,<6.5.8';
+  assert.equal(fixedFromRange(range, '7.4.4', 'composer'), '7.4.5');
+  assert.equal(fixedFromRange(range, 'v7.4.4', 'composer'), '7.4.5', 'Symfony lockfiles prefix a v');
+  assert.equal(fixedFromRange(range, '6.0.0', 'composer'), '6.5.8');
+  assert.equal(fixedFromRange(range, '7.4.5', 'composer'), 'none');
+  assert.equal(fixedFromRange(range, '3.9.9', 'composer'), 'none');
+  assert.equal(fixedFromRange('>=8.0.0,<8.0.1|<7.15.2', '7.15.1', 'composer'), '7.15.2');
+  assert.equal(fixedFromRange('>=1.0, <1.2.0 | >=2.0, <2.1.0', '2.0.5', 'composer'), '2.1.0');
+  assert.equal(fixedFromRange('<2.0|<3.0', '1.0', 'composer'), 'none', 'two matching clauses');
+  assert.equal(fixedFromRange('^1.0|<0.5', '0.1', 'composer'), 'none', 'an unreadable clause');
+  assert.equal(fixedFromRange('>=1.0 <2.0', '1.5', 'composer'), 'none', 'a space is not a composer conjunction here');
+  assert.equal(fixedFromRange('<7.4.5', 'dev-main', 'composer'), 'none');
+});
+
+test('DEPENDENCY_FILES is a frozen table of the lockfiles, their tools and the manifests they cover', () => {
   assert.ok(Object.isFrozen(DEPENDENCY_FILES));
+  const osvOnly = (ecosystem) => ({ ecosystem, kind: 'lockfile', tools: ['osv-scanner'] });
   assert.deepEqual(
     Object.fromEntries(Object.entries(DEPENDENCY_FILES).map(([name, entry]) => [name, { ...entry }])),
     {
       'package-lock.json': { ecosystem: 'npm', kind: 'lockfile', tools: ['osv-scanner', 'npm'] },
       'pnpm-lock.yaml': { ecosystem: 'pnpm', kind: 'lockfile', tools: ['osv-scanner', 'pnpm'] },
       'package.json': {
-        ecosystem: 'npm', kind: 'manifest', tools: [], lockfiles: ['package-lock.json', 'pnpm-lock.yaml'],
+        ecosystem: 'npm',
+        kind: 'manifest',
+        tools: [],
+        lockfiles: ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'],
       },
+      'composer.lock': { ecosystem: 'composer', kind: 'lockfile', tools: ['osv-scanner', 'composer'] },
+      'composer.json': { ecosystem: 'composer', kind: 'manifest', tools: [], lockfiles: ['composer.lock'] },
+      'uv.lock': { ecosystem: 'python', kind: 'lockfile', tools: ['osv-scanner', 'uv'] },
+      'requirements*.txt': { ecosystem: 'python', kind: 'lockfile', tools: ['osv-scanner', 'pip-audit'] },
+      'pyproject.toml': {
+        ecosystem: 'python', kind: 'manifest', tools: [], lockfiles: ['uv.lock', 'poetry.lock', 'requirements*.txt'],
+      },
+      'yarn.lock': osvOnly('yarn'),
+      'bun.lock': osvOnly('bun'),
+      'poetry.lock': osvOnly('poetry'),
+      'Pipfile.lock': osvOnly('pipenv'),
+      'go.mod': osvOnly('go'),
+      'Cargo.lock': osvOnly('cargo'),
+      'Gemfile.lock': osvOnly('bundler'),
+      'pom.xml': osvOnly('maven'),
+      'gradle.lockfile': osvOnly('gradle'),
     },
   );
   for (const entry of Object.values(DEPENDENCY_FILES)) {
     assert.ok(Object.isFrozen(entry));
     assert.ok(Object.isFrozen(entry.tools));
+    if (entry.lockfiles) assert.ok(Object.isFrozen(entry.lockfiles));
   }
 });
+
+test('requirements files match by basename pattern, never by the table key itself', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  for (const path of [
+    'requirements.txt',
+    'requirements-dev.txt',
+    'requirements_test.txt',
+    'requirements.prod.txt',
+    'api/requirements-3.12.txt',
+    'requirements*.txt',
+    'requirements.in',
+    'dev-requirements.txt',
+    'requirements/base.txt',
+    'Requirements.txt',
+    'requirements dev.txt',
+    'go.mod',
+    'svc/Cargo.lock',
+    'Pipfile.lock',
+    'Pipfile',
+    'go.sum',
+  ]) {
+    put(root, path, 'x==1.0\n');
+  }
+  commitAll(root, 'baseline');
+  assert.deepEqual(listDependencyFiles(root), [
+    'Pipfile.lock',
+    'api/requirements-3.12.txt',
+    'go.mod',
+    'requirements-dev.txt',
+    'requirements.prod.txt',
+    'requirements.txt',
+    'requirements_test.txt',
+    'svc/Cargo.lock',
+  ]);
+}));
+
+test('a changed manifest needs a covering lockfile, and a package.json change selects yarn and bun lockfiles', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  const manifests = {
+    'app/package.json': '{"name":"app"}\n',
+    'cmp/composer.json': '{"name":"acme/cmp"}\n',
+    'php/composer.json': '{"name":"acme/php"}\n',
+    'ml/pyproject.toml': '[project]\nname = "ml"\n',
+    'poet/pyproject.toml': '[project]\nname = "poet"\n',
+    'py/pyproject.toml': '[project]\nname = "py"\n',
+    'uvp/pyproject.toml': '[project]\nname = "uvp"\n',
+  };
+  for (const [path, text] of Object.entries(manifests)) put(root, path, text);
+  put(root, 'app/yarn.lock', '# yarn lockfile v1\n');
+  put(root, 'app/bun.lock', '{"lockfileVersion":1}\n');
+  put(root, 'cmp/composer.lock', '{"packages":[],"packages-dev":[]}\n');
+  put(root, 'ml/requirements-dev.txt', 'pytest==8.0.0\n');
+  put(root, 'poet/poetry.lock', '# poetry\n');
+  put(root, 'uvp/uv.lock', 'version = 1\n');
+  commitAll(root, 'baseline');
+  for (const [path, text] of Object.entries(manifests)) put(root, path, `${text}# changed\n`);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'clean' }) });
+  assert.deepEqual(report.units, [
+    verified('bun', 'app/bun.lock', 'osv-scanner'),
+    verified('yarn', 'app/yarn.lock', 'osv-scanner'),
+    verified('composer', 'cmp/composer.lock', 'osv-scanner'),
+    verified('python', 'ml/requirements-dev.txt', 'osv-scanner'),
+    notVerified('composer', 'php/composer.json', 'no lockfile to audit'),
+    verified('poetry', 'poet/poetry.lock', 'osv-scanner'),
+    notVerified('python', 'py/pyproject.toml', 'no lockfile to audit'),
+    verified('python', 'uvp/uv.lock', 'osv-scanner'),
+  ]);
+  assert.deepEqual(report.findings, []);
+  assert.deepEqual(toolLog(dir).map(({ args }) => args.at(-1)), [
+    'bun.lock', 'yarn.lock', 'composer.lock', 'requirements-dev.txt', 'poetry.lock', 'uv.lock',
+  ]);
+}));
 
 test('listDependencyFiles keeps tracked and unignored untracked ordinary dependency files only', () => withSandbox((dir) => {
   const root = makeRepo(dir);
@@ -752,6 +863,435 @@ test('a pnpm advisory with no finding is rejected, never a verified clean unit',
   assert.deepEqual(report.findings, []);
 }));
 
+function composerLock(packages, devPackages = {}) {
+  const list = (entries) => Object.entries(entries).map(([name, version]) => ({ name, version, type: 'library' }));
+  return `${JSON.stringify({
+    _readme: ['This file locks the dependencies of your project to a known state'],
+    'content-hash': '0123456789abcdef0123456789abcdef',
+    packages: list(packages),
+    'packages-dev': list(devPackages),
+  }, null, 4)}\n`;
+}
+
+// Base: guzzle 7.4.4 and http-foundation v5.3.0. Working tree: http-foundation
+// moves to v5.4.0 and the dev package acme/legacy 1.0.0 is added.
+function composerRepo(dir) {
+  const root = makeRepo(dir);
+  put(root, 'php/composer.json', '{"name":"acme/app"}\n');
+  put(root, 'php/composer.lock', composerLock({ 'guzzlehttp/guzzle': '7.4.4', 'symfony/http-foundation': 'v5.3.0' }));
+  commitAll(root, 'baseline');
+  put(root, 'php/composer.lock', composerLock(
+    { 'guzzlehttp/guzzle': '7.4.4', 'symfony/http-foundation': 'v5.4.0' },
+    { 'acme/legacy': '1.0.0' },
+  ));
+  return root;
+}
+
+const COMPOSER_ARGS = ['audit', '--format=json', '--locked', '--no-plugins', '--no-interaction'];
+const composerFinding = (fields) => ({ file: 'php/composer.lock', tool: 'composer', ...fields });
+
+test('composer audit runs after osv-scanner fails and reads installed versions from composer.lock', () => withSandbox(async (dir) => {
+  const root = composerRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'composer']);
+  const report = await scanDependencies({
+    repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'error', composer: 'vuln' }),
+  });
+  assert.deepEqual(report.units, [verified('composer', 'php/composer.lock', 'composer')]);
+  const cwd = join(realpathSync(root), 'php');
+  assert.deepEqual(toolLog(dir), [
+    { tool: 'osv-scanner', args: [...OSV_ARGS, 'composer.lock'], cwd },
+    { tool: 'composer', args: COMPOSER_ARGS, cwd },
+  ]);
+  assert.deepEqual(report.findings, [
+    composerFinding({
+      package: 'acme/legacy', version: '1.0.0', change: 'added', advisory: 'PKSA-aaaa-bbbb-cccc', aliases: [],
+      severity: 'high', reportedSeverity: 'unknown', fixed: '1.0.1', category: 'blocking',
+    }),
+    composerFinding({
+      package: 'guzzlehttp/guzzle', version: '7.4.4', change: 'pre-existing', advisory: 'GHSA-q559-8m2m-g699',
+      aliases: ['CVE-2022-31091', 'PKSA-yfw5-9gnj-n2c7'], severity: 'high', reportedSeverity: 'high',
+      fixed: '7.4.5', category: 'report',
+    }),
+    composerFinding({
+      package: 'symfony/http-foundation', version: 'v5.4.0', change: 'updated', advisory: 'GHSA-mrqx-rp3w-jpjp',
+      aliases: ['CVE-2024-50345', 'PKSA-b35n-565h-rs4q'], severity: 'medium', reportedSeverity: 'medium',
+      fixed: '5.4.46', category: 'report',
+    }),
+  ]);
+}));
+
+test('composer clean output with an empty advisories array verifies the unit', () => withSandbox(async (dir) => {
+  const root = composerRepo(dir);
+  const bin = makeBin(dir, ['composer']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { composer: 'clean' }) });
+  assert.deepEqual(report.units, [verified('composer', 'php/composer.lock', 'composer')]);
+  assert.deepEqual(report.findings, []);
+}));
+
+test('composer failures are reasons without its stderr notice, never findings', () => withSandbox(async (dir) => {
+  const root = composerRepo(dir);
+  const bin = makeBin(dir, ['composer']);
+  const advisory = JSON.parse(readFileSync(new URL('./fixtures/dependency-scan/composer-audit-vuln.json', import.meta.url), 'utf8'))
+    .advisories['acme/legacy'][0];
+  const cases = [
+    ['network', toolEnv(dir, bin, { composer: 'network' }), 'composer exited 100'],
+    ['bad lockfile', toolEnv(dir, bin, { composer: 'error' }), 'composer exited 1'],
+    ['no advisories key', withBody(toolEnv(dir, bin), 'composer', { abandoned: [] }, 0), 'composer output unparsable'],
+    ['empty stdout at exit 0', withBody(toolEnv(dir, bin), 'composer', '', 0), 'composer output unparsable'],
+    ['a non-empty advisories array', withBody(toolEnv(dir, bin), 'composer', { advisories: [advisory] }, 1), 'composer exited 1'],
+    [
+      'a package missing from composer.lock',
+      withBody(toolEnv(dir, bin), 'composer', { advisories: { 'acme/ghost': [{ ...advisory, packageName: 'acme/ghost' }] } }, 1),
+      'composer exited 1',
+    ],
+  ];
+  for (const [label, env, reason] of cases) {
+    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env });
+    assert.deepEqual(report.units, [notVerified('composer', 'php/composer.lock', `osv-scanner missing; ${reason}`)], label);
+    assert.deepEqual(report.findings, [], label);
+  }
+}));
+
+// A uv.lock as uv writes it: the project's own virtual package first, with an
+// indented dependency list and a metadata table, then one block per package.
+function uvLock(packages) {
+  const blocks = Object.entries(packages).map(([name, version]) => [
+    '[[package]]',
+    `name = "${name}"`,
+    `version = "${version}"`,
+    'source = { registry = "https://pypi.org/simple" }',
+    `sdist = { url = "https://files.example.test/${name}-${version}.tar.gz", hash = "sha256:00", size = 1 }`,
+    'wheels = [',
+    `    { url = "https://files.example.test/${name}-${version}-py3-none-any.whl", hash = "sha256:00", size = 1 },`,
+    ']',
+    '',
+  ].join('\n'));
+  return [
+    'version = 1',
+    'revision = 3',
+    'requires-python = ">=3.12"',
+    '',
+    '[[package]]',
+    'name = "app"',
+    'version = "0.1.0"',
+    'source = { virtual = "." }',
+    'dependencies = [',
+    '    { name = "requests" },',
+    ']',
+    '',
+    '[package.metadata]',
+    'requires-dist = [{ name = "requests", specifier = "==2.31.0" }]',
+    '',
+    ...blocks,
+  ].join('\n');
+}
+
+// Base: requests 2.31.0 and urllib3 1.26.17. Working tree: urllib3 moves to
+// 1.26.18; jinja2 3.1.4 and evil-py 0.1.0 are added.
+function uvRepo(dir) {
+  const root = makeRepo(dir);
+  put(root, 'py/pyproject.toml', '[project]\nname = "app"\n');
+  put(root, 'py/uv.lock', uvLock({ requests: '2.31.0', urllib3: '1.26.17' }));
+  commitAll(root, 'baseline');
+  put(root, 'py/uv.lock', uvLock({ 'evil-py': '0.1.0', jinja2: '3.1.4', requests: '2.31.0', urllib3: '1.26.18' }));
+  return root;
+}
+
+const UV_ARGS = ['audit', '--output-format', 'json', '--frozen'];
+const uvFinding = (fields) => ({
+  file: 'py/uv.lock', tool: 'uv', severity: 'high', reportedSeverity: 'unknown', ...fields,
+});
+
+test('uv audit runs after osv-scanner fails, merges GHSA and PYSEC duplicates and classifies against uv.lock', () => withSandbox(async (dir) => {
+  const root = uvRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'uv']);
+  const report = await scanDependencies({
+    repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'error', uv: 'vuln' }),
+  });
+  assert.deepEqual(report.units, [verified('python', 'py/uv.lock', 'uv')]);
+  const cwd = join(realpathSync(root), 'py');
+  assert.deepEqual(toolLog(dir), [
+    { tool: 'osv-scanner', args: [...OSV_ARGS, 'uv.lock'], cwd },
+    { tool: 'uv', args: UV_ARGS, cwd },
+  ]);
+  assert.deepEqual(report.findings, [
+    uvFinding({
+      package: 'evil-py', version: '0.1.0', change: 'added', advisory: 'PYSEC-2025-42', aliases: [],
+      fixed: 'none', category: 'human-decision',
+    }),
+    uvFinding({
+      package: 'jinja2', version: '3.1.4', change: 'added', advisory: 'GHSA-q2x7-8rv6-6q7h', aliases: ['CVE-2024-56326'],
+      fixed: '3.1.5', category: 'blocking',
+    }),
+    uvFinding({
+      package: 'requests', version: '2.31.0', change: 'pre-existing', advisory: 'GHSA-9wx4-h78v-vm56',
+      aliases: ['CVE-2024-35195', 'PYSEC-2024-60'], fixed: '2.32.0', category: 'report',
+    }),
+    uvFinding({
+      package: 'urllib3', version: '1.26.18', change: 'updated', advisory: 'GHSA-34jh-p97f-mpxf',
+      aliases: ['CVE-2024-37891'], fixed: '1.26.19', category: 'blocking',
+    }),
+  ]);
+}));
+
+test('uv entries merge transitively within one name@version, and fixed is the smallest comparable fix above it', () => withSandbox(async (dir) => {
+  const root = uvRepo(dir);
+  const bin = makeBin(dir, ['uv']);
+  const entry = (name, version, id, aliases, fixes) => ({
+    dependency: { name, version }, id, display_id: id, aliases, fix_versions: fixes,
+  });
+  const body = {
+    schema: { version: 'preview' },
+    vulnerabilities: [
+      // PYSEC-2025-1 and GHSA-cccc share nothing until PYSEC-2025-2 links them.
+      entry('pkg-a', '1.0.0', 'PYSEC-2025-1', ['CVE-2025-0001'], ['1.0.2']),
+      entry('pkg-a', '1.0.0', 'GHSA-cccc-cccc-cccc', [], ['1.0.1']),
+      entry('pkg-a', '1.0.0', 'PYSEC-2025-2', ['CVE-2025-0001', 'GHSA-cccc-cccc-cccc'], []),
+      // The same alias on another version or another package is another finding.
+      entry('pkg-a', '2.0.0', 'GHSA-eeee-eeee-eeee', ['CVE-2025-0001'], ['1.0.1', '2.0.1', '2.1.0']),
+      entry('pkg-b', '1.0.0', 'GHSA-dddd-dddd-dddd', ['CVE-2025-0001'], ['1.0.1', '2.0.0rc1']),
+      entry('pkg-c', '1.0.0', 'PYSEC-2025-3', [], ['0.9.0']),
+    ],
+  };
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: withBody(toolEnv(dir, bin), 'uv', body, 1) });
+  assert.deepEqual(report.findings.map(({ package: name, version, advisory, aliases, fixed }) => [name, version, advisory, aliases, fixed]), [
+    ['pkg-a', '1.0.0', 'GHSA-cccc-cccc-cccc', ['CVE-2025-0001', 'PYSEC-2025-1', 'PYSEC-2025-2'], '1.0.1'],
+    ['pkg-a', '2.0.0', 'GHSA-eeee-eeee-eeee', ['CVE-2025-0001'], '2.0.1'],
+    ['pkg-b', '1.0.0', 'GHSA-dddd-dddd-dddd', ['CVE-2025-0001'], 'none'],
+    ['pkg-c', '1.0.0', 'PYSEC-2025-3', [], 'none'],
+  ]);
+}));
+
+test('uv clean output verifies the unit and uv failures are reasons without its stderr warnings', () => withSandbox(async (dir) => {
+  const root = uvRepo(dir);
+  const bin = makeBin(dir, ['uv']);
+  const clean = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { uv: 'clean' }) });
+  assert.deepEqual(clean.units, [verified('python', 'py/uv.lock', 'uv')]);
+  assert.deepEqual(clean.findings, []);
+  const cases = [
+    ['bad lockfile', toolEnv(dir, bin, { uv: 'error' }), 'uv exited 2'],
+    ['network', toolEnv(dir, bin, { uv: 'network' }), 'uv exited 2'],
+    ['no lockfile', toolEnv(dir, bin, { uv: 'nolock' }), 'uv exited 1'],
+    ['no vulnerabilities array', withBody(toolEnv(dir, bin), 'uv', { schema: { version: 'preview' } }, 0), 'uv output unparsable'],
+    [
+      'an entry without a dependency version',
+      withBody(toolEnv(dir, bin), 'uv', { vulnerabilities: [{ dependency: { name: 'requests' }, id: 'GHSA-9wx4-h78v-vm56' }] }, 1),
+      'uv exited 1',
+    ],
+  ];
+  for (const [label, env, reason] of cases) {
+    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env });
+    assert.deepEqual(report.units, [notVerified('python', 'py/uv.lock', `osv-scanner missing; ${reason}`)], label);
+    assert.deepEqual(report.findings, [], label);
+  }
+}));
+
+// pip-compile output: hash continuations, `# via` comments, options, an
+// environment marker, an extra, and lines that pin nothing.
+const REQUIREMENTS_HEAD = `# This file is autogenerated by pip-compile with Python 3.12
+#    pip-compile --generate-hashes requirements.in
+#
+--index-url https://pypi.org/simple
+
+click==8.1.7 \\
+    --hash=sha256:aaaa \\
+    --hash=sha256:bbbb
+    # via flask
+Flask_Cors==4.0.0 ; python_version >= "3.8" \\
+    --hash=sha256:cccc
+jinja2[i18n]==3.1.4  # via flask
+requests==2.31.0
+-r requirements-base.txt
+-e ./local-lib
+unpinned-lib>=1.0
+`;
+
+// Base: the same packages under other spellings, with jinja2 3.1.3 and
+// requests 2.30.0.
+function requirementsRepo(dir) {
+  const root = makeRepo(dir);
+  put(root, 'py/requirements.txt', 'click==8.1.7\nFLASK.CORS==4.0.0\nJinja2[i18n]==3.1.3\nrequests==2.30.0\n');
+  commitAll(root, 'baseline');
+  put(root, 'py/requirements.txt', REQUIREMENTS_HEAD);
+  return root;
+}
+
+const pipAuditArgs = (cacheDir) => [
+  '-r', 'requirements.txt', '--format', 'json', '--no-deps', '--disable-pip', '--cache-dir', cacheDir,
+];
+const pipFinding = (fields) => ({
+  file: 'py/requirements.txt', tool: 'pip-audit', severity: 'high', reportedSeverity: 'unknown', ...fields,
+});
+
+// Every pip-audit run got a fresh, empty, absolute cache dir that is gone now.
+function assertFreshCacheDirs(dir) {
+  const runs = toolLog(dir).filter(({ tool }) => tool === 'pip-audit');
+  assert.ok(runs.length > 0);
+  for (const run of runs) {
+    const cacheDir = run.args.at(-1);
+    assert.ok(isAbsolute(cacheDir), cacheDir);
+    assert.match(basename(cacheDir), /^steepy-pip-audit-cache-/);
+    assert.deepEqual(run.cacheDirEntries, [], 'the cache dir existed and was empty while pip-audit ran');
+    assert.equal(existsSync(cacheDir), false, 'the cache dir is removed afterwards');
+  }
+}
+
+test('pip-audit runs with --no-deps --disable-pip and a fresh cache dir, dedupes ids and classifies against the requirements file', () => withSandbox(async (dir) => {
+  const root = requirementsRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'pip-audit']);
+  const report = await scanDependencies({
+    repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'error', 'pip-audit': 'vuln' }),
+  });
+  assert.deepEqual(report.units, [verified('python', 'py/requirements.txt', 'pip-audit')]);
+  const cwd = join(realpathSync(root), 'py');
+  const log = toolLog(dir);
+  assert.deepEqual(log, [
+    { tool: 'osv-scanner', args: [...OSV_ARGS, 'requirements.txt'], cwd },
+    { tool: 'pip-audit', args: pipAuditArgs(log[1].args.at(-1)), cwd, cacheDirEntries: [] },
+  ]);
+  assertFreshCacheDirs(dir);
+  assert.deepEqual(report.findings, [
+    pipFinding({
+      package: 'flask-cors', version: '4.0.0', change: 'pre-existing', advisory: 'GHSA-84pr-m4jr-85g5',
+      aliases: ['CVE-2024-1681'], fixed: '4.0.1', category: 'report',
+    }),
+    pipFinding({
+      package: 'jinja2', version: '3.1.4', change: 'updated', advisory: 'GHSA-q2x7-8rv6-6q7h',
+      aliases: ['CVE-2024-56326'], fixed: '3.1.5', category: 'blocking',
+    }),
+    pipFinding({
+      package: 'requests', version: '2.31.0', change: 'updated', advisory: 'PYSEC-2024-60',
+      aliases: ['CVE-2024-35195', 'GHSA-9wx4-h78v-vm56'], fixed: '2.32.0', category: 'blocking',
+    }),
+  ]);
+
+  // The reported spelling is kept; only the comparison normalizes it.
+  const body = {
+    dependencies: [{ name: 'Flask_Cors', version: '4.0.0', vulns: [{ id: 'GHSA-84pr-m4jr-85g5', fix_versions: [], aliases: [] }] }],
+    fixes: [],
+  };
+  const spelled = await scanDependencies({ repoRoot: root, base: 'HEAD', env: withBody(toolEnv(dir, bin), 'pip-audit', body, 1) });
+  assert.deepEqual(spelled.findings.map(({ package: name, change }) => [name, change]), [['Flask_Cors', 'pre-existing']]);
+}));
+
+test('a pip-audit skip_reason makes the unit not verified whatever the exit code', () => withSandbox(async (dir) => {
+  const root = requirementsRepo(dir);
+  const bin = makeBin(dir, ['pip-audit']);
+  const reason = 'osv-scanner missing; pip-audit skipped internal-lib: '
+    + 'Dependency not found on PyPI and could not be audited: internal-lib (1.0.0)';
+  const skipped = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'pip-audit': 'skip' }) });
+  assert.deepEqual(skipped.units, [notVerified('python', 'py/requirements.txt', reason)]);
+  assert.deepEqual(skipped.findings, []);
+
+  const vulnerable = JSON.parse(readFileSync(new URL('./fixtures/dependency-scan/pip-audit-vuln.json', import.meta.url), 'utf8'));
+  const skip = JSON.parse(readFileSync(new URL('./fixtures/dependency-scan/pip-audit-skip.json', import.meta.url), 'utf8'))
+    .dependencies[1];
+  const body = { ...vulnerable, dependencies: [...vulnerable.dependencies, skip] };
+  const mixed = await scanDependencies({ repoRoot: root, base: 'HEAD', env: withBody(toolEnv(dir, bin), 'pip-audit', body, 1) });
+  assert.deepEqual(mixed.units, [notVerified('python', 'py/requirements.txt', reason)]);
+  assert.deepEqual(mixed.findings, []);
+  assertFreshCacheDirs(dir);
+}));
+
+test('pip-audit failures are reasons, never findings, and still remove the cache dir', { timeout: 30_000 }, () => withSandbox(async (dir) => {
+  const root = requirementsRepo(dir);
+  const bin = makeBin(dir, ['pip-audit']);
+  const cases = [
+    [
+      toolEnv(dir, bin, { 'pip-audit': 'error' }),
+      'pip-audit exited 1: ERROR:pip_audit._cli:requirements.txt: invalid requirement on line 3: not a requirement',
+    ],
+    [
+      toolEnv(dir, bin, { 'pip-audit': 'network' }),
+      "pip-audit exited 1: requests.exceptions.ConnectionError: HTTPSConnectionPool(host='pypi.org', port=443): Max retries exceeded",
+    ],
+    [withBody(toolEnv(dir, bin), 'pip-audit', { fixes: [] }, 0), 'pip-audit output unparsable'],
+    [withBody(toolEnv(dir, bin), 'pip-audit', '', 1), 'pip-audit exited 1'],
+    [toolEnv(dir, bin, { 'pip-audit': 'timeout' }), 'pip-audit timed out after 300ms'],
+  ];
+  for (const [env, reason] of cases) {
+    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env, timeoutMs: 300 });
+    assert.deepEqual(report.units, [notVerified('python', 'py/requirements.txt', `osv-scanner missing; ${reason}`)]);
+    assert.deepEqual(report.findings, []);
+  }
+  assertFreshCacheDirs(dir);
+}));
+
+const yarnLock = (packages) => [
+  '# THIS IS AN AUTOGENERATED FILE. DO NOT EDIT THIS FILE DIRECTLY.',
+  '# yarn lockfile v1',
+  '',
+  '',
+  ...Object.entries(packages).flatMap(([name, version]) => [
+    `${name}@^${version}:`,
+    `  version "${version}"`,
+    `  resolved "https://registry.yarnpkg.com/${name}/-/${name}-${version}.tgz"`,
+    '',
+  ]),
+].join('\n');
+
+// The working tree's web/yarn.lock installs evil-pkg 1.0.0, lodash 4.17.20 and
+// minimist 1.2.5; osv-scanner reports one advisory for each.
+function yarnRepo(dir, baseLock) {
+  const root = makeRepo(dir);
+  put(root, 'web/package.json', '{"name":"web"}\n');
+  if (baseLock !== null) put(root, 'web/yarn.lock', baseLock);
+  commitAll(root, 'baseline');
+  put(root, 'web/yarn.lock', yarnLock({ 'evil-pkg': '1.0.0', lodash: '4.17.20', minimist: '1.2.5' }));
+  return root;
+}
+
+const YARN_BASES = [
+  [
+    // lodash 4.17.20 already had its advisory; minimist 1.2.0 had none.
+    'a base copy with findings',
+    yarnLock({ lodash: '4.17.20', minimist: '1.2.0' }),
+    [['evil-pkg', 'updated', 'human-decision'], ['lodash', 'pre-existing', 'report'], ['minimist', 'updated', 'blocking']],
+  ],
+  [
+    'no file at the base',
+    null,
+    [['evil-pkg', 'added', 'human-decision'], ['lodash', 'added', 'blocking'], ['minimist', 'added', 'blocking']],
+  ],
+  [
+    'a base copy osv-scanner cannot read',
+    'not a lockfile\n',
+    [['evil-pkg', 'unknown', 'human-decision'], ['lodash', 'unknown', 'human-decision'], ['minimist', 'unknown', 'human-decision']],
+  ],
+];
+
+for (const [label, baseLock, changes] of YARN_BASES) {
+  test(`an osv-only yarn.lock is classified by scanning ${label}`, () => withSandbox(async (dir) => {
+    const root = yarnRepo(dir, baseLock);
+    const bin = makeBin(dir, ['osv-scanner']);
+    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'yarn' }) });
+    assert.deepEqual(report.units, [verified('yarn', 'web/yarn.lock', 'osv-scanner')]);
+    assert.deepEqual(report.findings.map(({ package: name, change, category }) => [name, change, category]), changes);
+    if (label === 'a base copy with findings') {
+      assert.deepEqual(report.findings.map(({ file, tool, version, advisory, aliases, severity, reportedSeverity, fixed }) => (
+        [file, tool, version, advisory, aliases, severity, reportedSeverity, fixed]
+      )), [
+        ['web/yarn.lock', 'osv-scanner', '1.0.0', 'MAL-2025-1234', [], 'high', 'unknown', 'none'],
+        ['web/yarn.lock', 'osv-scanner', '4.17.20', 'GHSA-35jh-r3h4-6jhm', ['CVE-2021-23337'], 'high', '7.2', '4.17.21'],
+        ['web/yarn.lock', 'osv-scanner', '1.2.5', 'GHSA-xvch-5gv4-984h', ['CVE-2021-44906'], 'critical', '9.8', '1.2.6'],
+      ]);
+    }
+    const log = toolLog(dir);
+    const headRun = { tool: 'osv-scanner', args: [...OSV_ARGS, 'yarn.lock'], cwd: join(realpathSync(root), 'web') };
+    if (baseLock === null) {
+      assert.deepEqual(log, [headRun], 'no base run when the file is absent at the base');
+      return;
+    }
+    assert.equal(log.length, 2);
+    assert.deepEqual(log[0], headRun);
+    const baseDir = log[1].cwd;
+    assert.deepEqual(log[1], { tool: 'osv-scanner', args: [...OSV_ARGS, 'yarn.lock'], cwd: baseDir });
+    assert.match(basename(baseDir), /^steepy-dependency-base-/);
+    assert.ok(!baseDir.startsWith(realpathSync(root)), 'the base copy lives outside the repository');
+    assert.equal(existsSync(baseDir), false, 'the base copy is removed afterwards');
+  }));
+}
+
 test('scan units follow the changed directories and the lockfiles present in them', () => withSandbox(async (dir) => {
   const root = makeRepo(dir);
   put(root, 'api/package.json', '{"name":"api"}\n');
@@ -1047,6 +1587,59 @@ test('preflight lists every unit, the tools on PATH, and install hints without r
   assert.deepEqual(bare.suggestions, [
     { ecosystem: 'npm', install: [...OSV_INSTALL, 'install Node.js, which includes npm', 'add a lockfile'] },
     { ecosystem: 'pnpm', install: [...OSV_INSTALL, 'npm install -g pnpm'] },
+  ]);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('preflight hints install composer, uv and pip-audit, and only osv-scanner for osv-only lockfiles', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'app/composer.json', '{"name":"acme/app"}\n');
+  put(root, 'ml/pyproject.toml', '[project]\nname = "ml"\n');
+  put(root, 'php/composer.lock', composerLock({ 'guzzlehttp/guzzle': '7.4.4' }));
+  put(root, 'py/uv.lock', uvLock({ requests: '2.31.0' }));
+  put(root, 'req/requirements.txt', 'requests==2.31.0\n');
+  put(root, 'web/yarn.lock', yarnLock({ lodash: '4.17.20' }));
+  commitAll(root, 'baseline');
+  const unit = (ecosystem, file, tools, available) => ({ ecosystem, file, tools, available, covered: available.length > 0 });
+
+  const empty = join(dir, 'empty-bin');
+  mkdirSync(empty);
+  assert.deepEqual(preflightDependencies({ repoRoot: root, env: toolEnv(dir, empty) }), {
+    version: 1,
+    mode: 'preflight',
+    units: [
+      unit('composer', 'app/composer.json', [], []),
+      unit('python', 'ml/pyproject.toml', [], []),
+      unit('composer', 'php/composer.lock', ['osv-scanner', 'composer'], []),
+      unit('python', 'py/uv.lock', ['osv-scanner', 'uv'], []),
+      unit('python', 'req/requirements.txt', ['osv-scanner', 'pip-audit'], []),
+      unit('yarn', 'web/yarn.lock', ['osv-scanner'], []),
+    ],
+    allCovered: false,
+    suggestions: [
+      { ecosystem: 'composer', install: [...OSV_INSTALL, 'brew install composer', 'add a lockfile'] },
+      {
+        ecosystem: 'python',
+        install: [...OSV_INSTALL, 'brew install uv', 'uv tool install pip-audit', 'pipx install pip-audit', 'add a lockfile'],
+      },
+      { ecosystem: 'yarn', install: OSV_INSTALL },
+    ],
+  });
+
+  const ecosystemTools = makeBin(dir, ['composer', 'uv', 'pip-audit']);
+  const partial = preflightDependencies({ repoRoot: root, env: toolEnv(dir, ecosystemTools) });
+  assert.deepEqual(partial.units.map(({ file, available }) => [file, available]), [
+    ['app/composer.json', []],
+    ['ml/pyproject.toml', []],
+    ['php/composer.lock', ['composer']],
+    ['py/uv.lock', ['uv']],
+    ['req/requirements.txt', ['pip-audit']],
+    ['web/yarn.lock', []],
+  ]);
+  assert.deepEqual(partial.suggestions, [
+    { ecosystem: 'composer', install: ['add a lockfile'] },
+    { ecosystem: 'python', install: ['add a lockfile'] },
+    { ecosystem: 'yarn', install: OSV_INSTALL },
   ]);
   assert.deepEqual(toolLog(dir), []);
 }));

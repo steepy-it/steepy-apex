@@ -10,10 +10,14 @@ import {
   accessSync,
   constants as FS_CONSTANTS,
   lstatSync,
+  mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   statSync,
+  writeFileSync,
 } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { basename, dirname, join as joinPosix } from 'node:path/posix';
 import { fileURLToPath } from 'node:url';
@@ -42,19 +46,52 @@ const freezeEntry = (entry) => Object.freeze({
   ...(entry.lockfiles ? { lockfiles: Object.freeze([...entry.lockfiles]) } : {}),
 });
 
-// Basename -> what the file is and which tools can check it, in the order they
-// are tried. A manifest names the lockfiles that cover it in the same directory.
+const REQUIREMENTS_KEY = 'requirements*.txt';
+const REQUIREMENTS_FILE = /^requirements[A-Za-z0-9._-]*\.txt$/;
+const osvOnly = (ecosystem) => freezeEntry({ ecosystem, kind: 'lockfile', tools: ['osv-scanner'] });
+
+// Basename (or, for requirements files, a basename pattern) -> what the file is
+// and which tools can check it, in the order they are tried. A manifest names
+// the lockfile keys that cover it in the same directory.
 export const DEPENDENCY_FILES = Object.freeze({
   'package-lock.json': freezeEntry({ ecosystem: 'npm', kind: 'lockfile', tools: ['osv-scanner', 'npm'] }),
   'pnpm-lock.yaml': freezeEntry({ ecosystem: 'pnpm', kind: 'lockfile', tools: ['osv-scanner', 'pnpm'] }),
   'package.json': freezeEntry({
-    ecosystem: 'npm', kind: 'manifest', tools: [], lockfiles: ['package-lock.json', 'pnpm-lock.yaml'],
+    ecosystem: 'npm',
+    kind: 'manifest',
+    tools: [],
+    lockfiles: ['package-lock.json', 'pnpm-lock.yaml', 'yarn.lock', 'bun.lock'],
   }),
+  'composer.lock': freezeEntry({ ecosystem: 'composer', kind: 'lockfile', tools: ['osv-scanner', 'composer'] }),
+  'composer.json': freezeEntry({ ecosystem: 'composer', kind: 'manifest', tools: [], lockfiles: ['composer.lock'] }),
+  'uv.lock': freezeEntry({ ecosystem: 'python', kind: 'lockfile', tools: ['osv-scanner', 'uv'] }),
+  [REQUIREMENTS_KEY]: freezeEntry({ ecosystem: 'python', kind: 'lockfile', tools: ['osv-scanner', 'pip-audit'] }),
+  'pyproject.toml': freezeEntry({
+    ecosystem: 'python', kind: 'manifest', tools: [], lockfiles: ['uv.lock', 'poetry.lock', REQUIREMENTS_KEY],
+  }),
+  // Covered only through osv-scanner.
+  'yarn.lock': osvOnly('yarn'),
+  'bun.lock': osvOnly('bun'),
+  'poetry.lock': osvOnly('poetry'),
+  'Pipfile.lock': osvOnly('pipenv'),
+  'go.mod': osvOnly('go'),
+  'Cargo.lock': osvOnly('cargo'),
+  'Gemfile.lock': osvOnly('bundler'),
+  'pom.xml': osvOnly('maven'),
+  'gradle.lockfile': osvOnly('gradle'),
 });
 
-function dependencyEntry(path) {
+// The table key for a path: the requirements pattern first, then an exact
+// basename. The pattern key itself is never a file name.
+function dependencyKey(path) {
   const name = basename(path);
-  return Object.hasOwn(DEPENDENCY_FILES, name) ? DEPENDENCY_FILES[name] : null;
+  if (REQUIREMENTS_FILE.test(name)) return REQUIREMENTS_KEY;
+  return name !== REQUIREMENTS_KEY && Object.hasOwn(DEPENDENCY_FILES, name) ? name : null;
+}
+
+function dependencyEntry(path) {
+  const key = dependencyKey(path);
+  return key === null ? null : DEPENDENCY_FILES[key];
 }
 
 const sha256 = (value) => createHash('sha256').update(value).digest('hex');
@@ -148,6 +185,7 @@ export function compareVersions(a, b) {
 
 const RANGE_SYNTAXES = Object.freeze({
   npm: Object.freeze({ or: /\s*\|\|\s*/, and: /\s+/ }),
+  composer: Object.freeze({ or: /\s*\|\s*/, and: /\s*,\s*/ }),
 });
 
 const COMPARATOR = /^(<=|>=|<|>|=)(.+)$/;
@@ -197,8 +235,6 @@ export function fixedFromRange(range, installed, syntaxName) {
 
 // Scan units ---------------------------------------------------------------
 
-const inDirectory = (dir, name) => (dir === '.' ? name : `${dir}/${name}`);
-
 // One unit per lockfile present in a directory that holds a changed dependency
 // file. A changed lockfile that is gone or no longer an ordinary file, and a
 // changed manifest (deleted ones included) with no covering lockfile, are
@@ -221,7 +257,10 @@ function groupUnits(changed, present) {
       }
       continue;
     }
-    if (entry.lockfiles.some((name) => presentSet.has(inDirectory(dirname(path), name)))) continue;
+    const covered = present.some((other) => (
+      dirname(other) === dirname(path) && entry.lockfiles.includes(dependencyKey(other))
+    ));
+    if (covered) continue;
     units.push({ kind: 'manifest', ecosystem: entry.ecosystem, file: path, tools: entry.tools, reason: NO_LOCKFILE });
   }
   return units.sort((a, b) => byteOrder(a.file, b.file));
@@ -336,14 +375,16 @@ function interpretRun(tool, adapter, run, context, timeoutMs) {
   if (run.kind === 'overflow') return { reason: `${tool} output exceeded 64 MiB` };
   if (run.kind === 'spawn-error') return { reason: `${tool} could not start: ${oneLine(run.error.code ?? run.error.message)}` };
   const exited = () => {
-    const line = lastLine(run.stderrTail);
+    const line = adapter.quietStderr ? '' : lastLine(run.stderrTail);
     const status = run.code ?? run.signal;
     return { reason: line === '' ? `${tool} exited ${status}` : `${tool} exited ${status}: ${line}` };
   };
   if (!adapter.exits.includes(run.code)) return exited();
   try {
     return { findings: adapter.parse(JSON.parse(run.stdout.toString('utf8')), context) };
-  } catch {
+  } catch (error) {
+    // A tool that says it skipped a dependency did not check the unit.
+    if (error instanceof SkippedDependency) return { reason: error.message };
     // Rejected output after an exit that can also mean an error (npm or pnpm
     // exit 1) reports the exit; otherwise the output itself was unparsable.
     return adapter.errorExits.includes(run.code) ? exited() : { reason: `${tool} output unparsable` };
@@ -359,6 +400,10 @@ const unique = (values) => [...new Set(values)];
 function reject(message) {
   throw new Error(`unexpected tool output: ${message}`);
 }
+
+class SkippedDependency extends Error {}
+
+const bounded = (value) => oneLine(value).slice(0, 200);
 
 const SEVERITY_WORDS = Object.freeze({
   info: 'low', low: 'low', moderate: 'medium', medium: 'medium', high: 'high', critical: 'critical',
@@ -466,7 +511,7 @@ function npmAdvisory(via) {
   return reject('npm audit advisory without a GHSA id or source');
 }
 
-// npm reports no installed version; it comes from the audited head lockfile.
+// npm reports no installed version; it comes from the audited lockfile.
 function parseNpmAudit(json, context) {
   if (!isObject(json) || !isObject(json.vulnerabilities) || 'error' in json || 'message' in json) {
     reject('npm audit report');
@@ -479,7 +524,7 @@ function parseNpmAudit(json, context) {
       if (typeof via === 'string') continue;
       if (!isObject(via)) reject('npm audit advisory');
       const advisory = npmAdvisory(via);
-      installed ??= JSON.parse(context.headText()).packages;
+      installed ??= JSON.parse(context.lockfileText()).packages;
       const versions = unique((Array.isArray(entry.nodes) ? entry.nodes : [])
         .map((node) => (isObject(installed) ? installed[node]?.version : undefined)));
       if (versions.length === 0 || !versions.every(isText)) reject('npm audit node without an installed version');
@@ -524,12 +569,161 @@ function parsePnpmAudit(json) {
   return findings;
 }
 
+function composerAdvisory(advisory) {
+  const sources = Array.isArray(advisory.sources) ? advisory.sources : [];
+  const ghsa = sources.map((source) => source?.remoteId).find((id) => isText(id) && id.startsWith('GHSA-'));
+  return ghsa ?? advisory.advisoryId;
+}
+
+// `advisories` is an object keyed by package when there are findings and an
+// empty array when clean. composer reports no installed version; it comes from
+// the audited composer.lock.
+function parseComposerAudit(json, context) {
+  if (!isObject(json) || !Object.hasOwn(json, 'advisories')) reject('composer audit report');
+  const { advisories } = json;
+  if (Array.isArray(advisories)) {
+    if (advisories.length !== 0) reject('composer audit advisories list');
+    return [];
+  }
+  if (!isObject(advisories)) reject('composer audit advisories');
+  let installed = null;
+  const findings = [];
+  for (const [key, list] of Object.entries(advisories)) {
+    if (!Array.isArray(list)) reject('composer audit package advisories');
+    for (const advisory of list) {
+      if (!isObject(advisory) || !isText(advisory.advisoryId)) reject('composer audit advisory');
+      const name = isText(advisory.packageName) ? advisory.packageName : key;
+      installed ??= composerLockInventory(context.lockfileText()) ?? new Map();
+      const versions = installed.get(name);
+      if (versions === undefined) reject('composer audit package without an installed version');
+      const id = composerAdvisory(advisory);
+      const aliases = unique([advisory.cve, advisory.advisoryId].filter((alias) => isText(alias) && alias !== id))
+        .sort(byteOrder);
+      for (const version of versions) {
+        findings.push({
+          package: name,
+          version,
+          advisory: id,
+          aliases,
+          ...wordSeverity(advisory.severity),
+          fixed: fixedFromRange(advisory.affectedVersions, version, 'composer'),
+        });
+      }
+    }
+  }
+  return findings;
+}
+
+// The smallest fix version above the installed one; a version that does not
+// compare means no fixed version can be claimed.
+function smallestFixAbove(fixVersions, installed) {
+  let best = null;
+  for (const candidate of fixVersions) {
+    const order = compareVersions(candidate, installed);
+    if (order === null) return 'none';
+    if (order > 0 && (best === null || compareVersions(candidate, best) < 0)) best = candidate;
+  }
+  return best ?? 'none';
+}
+
+const textList = (value) => (Array.isArray(value) ? value.filter(isText) : []);
+
+// One Python advisory: neither uv nor pip-audit reports a severity.
+function pythonFinding(name, version, { advisory, names, fixVersions }) {
+  return {
+    package: name,
+    version,
+    advisory,
+    aliases: [...names].filter((alias) => alias !== advisory).sort(byteOrder),
+    ...wordSeverity(undefined),
+    fixed: smallestFixAbove(fixVersions, version),
+  };
+}
+
+// Entries of one name@version whose `{ id } ∪ aliases` sets intersect, even
+// through a third entry, are one advisory: the GHSA id when one is among the
+// entry ids, else the first entry id.
+function mergeAliased(entries) {
+  let groups = [];
+  entries.forEach((entry, index) => {
+    const names = new Set([entry.id, ...entry.aliases]);
+    const matching = groups.filter((group) => [...group.names].some((alias) => names.has(alias)));
+    groups = [
+      ...groups.filter((group) => !matching.includes(group)),
+      {
+        members: [...matching.flatMap((group) => group.members), { index, id: entry.id }],
+        names: new Set([...matching.flatMap((group) => [...group.names]), ...names]),
+        fixVersions: [...matching.flatMap((group) => group.fixVersions), ...entry.fixVersions],
+      },
+    ];
+  });
+  return groups.map(({ members, names, fixVersions }) => {
+    const ids = members.sort((a, b) => a.index - b.index).map(({ id }) => id);
+    return { advisory: ids.find((id) => id.startsWith('GHSA-')) ?? ids[0], names, fixVersions };
+  });
+}
+
+function parseUvAudit(json) {
+  if (!isObject(json) || !Array.isArray(json.vulnerabilities)) reject('uv audit report');
+  const packages = new Map();
+  for (const entry of json.vulnerabilities) {
+    const dependency = isObject(entry) ? entry.dependency : null;
+    if (!isObject(dependency) || !isText(dependency.name) || !isText(dependency.version) || !isText(entry.id)) {
+      reject('uv audit vulnerability');
+    }
+    const key = `${dependency.name}\0${dependency.version}`;
+    if (!packages.has(key)) packages.set(key, { name: dependency.name, version: dependency.version, entries: [] });
+    packages.get(key).entries.push({
+      id: entry.id, aliases: textList(entry.aliases), fixVersions: textList(entry.fix_versions),
+    });
+  }
+  return [...packages.values()].flatMap(({ name, version, entries }) => (
+    mergeAliased(entries).map((advisory) => pythonFinding(name, version, advisory))
+  ));
+}
+
+// The same id can appear twice in one package: one advisory per id. A
+// dependency pip-audit skipped leaves the unit unchecked.
+function parsePipAudit(json) {
+  if (!isObject(json) || !Array.isArray(json.dependencies)) reject('pip-audit report');
+  const findings = [];
+  let skipped = null;
+  for (const dependency of json.dependencies) {
+    if (!isObject(dependency) || !isText(dependency.name)) reject('pip-audit dependency');
+    if (Object.hasOwn(dependency, 'skip_reason')) {
+      if (!isText(dependency.skip_reason)) reject('pip-audit skip reason');
+      skipped ??= `pip-audit skipped ${bounded(dependency.name)}: ${bounded(dependency.skip_reason)}`;
+      continue;
+    }
+    if (!isText(dependency.version) || !Array.isArray(dependency.vulns)) reject('pip-audit dependency');
+    const advisories = new Map();
+    for (const vuln of dependency.vulns) {
+      if (!isObject(vuln) || !isText(vuln.id)) reject('pip-audit vulnerability');
+      if (!advisories.has(vuln.id)) {
+        advisories.set(vuln.id, { advisory: vuln.id, names: new Set([vuln.id]), fixVersions: [] });
+      }
+      const advisory = advisories.get(vuln.id);
+      for (const alias of textList(vuln.aliases)) advisory.names.add(alias);
+      advisory.fixVersions.push(...textList(vuln.fix_versions));
+    }
+    for (const advisory of advisories.values()) {
+      findings.push(pythonFinding(dependency.name, dependency.version, advisory));
+    }
+  }
+  if (skipped !== null) throw new SkippedDependency(skipped);
+  return findings;
+}
+
 // `--no-call-analysis=all` because call analysis can run build scripts;
 // `--ignore-pnpmfile` stops `.pnpmfile.cjs` hooks from running;
 // `--pm-on-fail=ignore` stops pnpm from downloading and running the version
-// the branch's `packageManager` field names. `exits` are
+// the branch's `packageManager` field names; composer's `--no-plugins` stops
+// installed Composer plugins from loading; pip-audit's `--no-deps
+// --disable-pip` audits only the pinned lines and installs nothing, and a fresh
+// `--cache-dir` stops a warm cache from hiding a network failure. `exits` are
 // the codes whose output is read; `errorExits` are those that can also mean
-// the tool failed.
+// the tool failed; `quietStderr` leaves out of the reason a stderr that always
+// carries a notice; `cacheDir` asks for a fresh temporary directory per run.
 const TOOL_ADAPTERS = Object.freeze({
   'osv-scanner': Object.freeze({
     args: (lockfile) => ['scan', 'source', '--format', 'json', '--no-resolve', '--no-call-analysis=all', '-L', lockfile],
@@ -546,9 +740,37 @@ const TOOL_ADAPTERS = Object.freeze({
     errorExits: Object.freeze([1]),
     parse: parsePnpmAudit,
   }),
+  composer: Object.freeze({
+    args: () => ['audit', '--format=json', '--locked', '--no-plugins', '--no-interaction'],
+    exits: Object.freeze([0, 1]),
+    errorExits: Object.freeze([1]),
+    quietStderr: true,
+    parse: parseComposerAudit,
+  }),
+  uv: Object.freeze({
+    args: () => ['audit', '--output-format', 'json', '--frozen'],
+    exits: Object.freeze([0, 1]),
+    errorExits: Object.freeze([1]),
+    quietStderr: true,
+    parse: parseUvAudit,
+  }),
+  'pip-audit': Object.freeze({
+    args: (requirements, { cacheDir }) => [
+      '-r', requirements, '--format', 'json', '--no-deps', '--disable-pip', '--cache-dir', cacheDir,
+    ],
+    exits: Object.freeze([0, 1]),
+    errorExits: Object.freeze([1]),
+    cacheDir: true,
+    parse: parsePipAudit,
+  }),
 });
 
 // Inventories and classification -------------------------------------------
+
+// Python names compare lowercased with `_` and `.` turned into `-`.
+const pythonName = (name) => name.toLowerCase().replace(/[_.]/g, '-');
+const NAME_KEYS = Object.freeze({ python: pythonName });
+const nameKey = (ecosystem, name) => (Object.hasOwn(NAME_KEYS, ecosystem) ? NAME_KEYS[ecosystem](name) : name);
 
 function addVersion(inventory, name, version) {
   if (!inventory.has(name)) inventory.set(name, new Set());
@@ -601,19 +823,89 @@ function pnpmLockInventory(text) {
   return inventory;
 }
 
+function composerLockInventory(text) {
+  let lock;
+  try {
+    lock = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!isObject(lock) || !Array.isArray(lock.packages)) return null;
+  const dev = lock['packages-dev'] ?? [];
+  if (!Array.isArray(dev)) return null;
+  const inventory = new Map();
+  for (const entry of [...lock.packages, ...dev]) {
+    if (!isObject(entry) || !isText(entry.name) || !isText(entry.version)) continue;
+    addVersion(inventory, entry.name, entry.version);
+  }
+  return inventory;
+}
+
+const UV_FIELD = /^(name|version) = "([^"\\]*)"\s*$/;
+
+// Each `[[package]]` block's top-level name and version lines; any table
+// header ends the block.
+function uvLockInventory(text) {
+  const inventory = new Map();
+  let block = null;
+  const close = () => {
+    if (block?.name !== undefined && block.version !== undefined) {
+      addVersion(inventory, pythonName(block.name), block.version);
+    }
+    block = null;
+  };
+  for (const line of text.split(/\r?\n/)) {
+    if (line.startsWith('[')) {
+      close();
+      if (line.trimEnd() === '[[package]]') block = {};
+      continue;
+    }
+    const match = block === null ? null : UV_FIELD.exec(line);
+    if (match !== null) block[match[1]] ??= match[2];
+  }
+  close();
+  return inventory;
+}
+
+// `name==version` or `name[extra]==version`; the version ends at whitespace, an
+// environment marker, a comment or a line continuation.
+const REQUIREMENT_PIN = /^([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*==(?!=)\s*([^\s;#\\]+)/;
+
+// Comments, options and `--hash` continuation lines pin nothing.
+function requirementsInventory(text) {
+  const inventory = new Map();
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (line === '' || line.startsWith('#') || line.startsWith('-')) continue;
+    const match = REQUIREMENT_PIN.exec(line);
+    if (match !== null) addVersion(inventory, pythonName(match[1]), match[2]);
+  }
+  return inventory;
+}
+
+// Keyed like DEPENDENCY_FILES.
 const INVENTORY_READERS = Object.freeze({
   'package-lock.json': packageLockInventory,
   'pnpm-lock.yaml': pnpmLockInventory,
+  'composer.lock': composerLockInventory,
+  'uv.lock': uvLockInventory,
+  [REQUIREMENTS_KEY]: requirementsInventory,
 });
+
+// The file's bytes at the base, or null when it is absent there.
+function baseBlob(root, baseSha, path) {
+  const records = nulPaths(git(root, ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', baseSha, '--', path]));
+  const record = records.find((line) => line.slice(line.indexOf('\t') + 1) === path);
+  if (record === undefined) return null;
+  const [, type, oid] = record.slice(0, record.indexOf('\t')).split(' ');
+  if (type !== 'blob') return null;
+  return git(root, ['cat-file', 'blob', oid]);
+}
 
 // Absent at the base is an empty inventory; unreadable is null (unknown).
 function baseInventory(root, baseSha, path) {
-  const records = nulPaths(git(root, ['--literal-pathspecs', 'ls-tree', '-z', '--full-tree', baseSha, '--', path]));
-  const record = records.find((line) => line.slice(line.indexOf('\t') + 1) === path);
-  if (record === undefined) return new Map();
-  const [, type, oid] = record.slice(0, record.indexOf('\t')).split(' ');
-  if (type !== 'blob') return new Map();
-  return INVENTORY_READERS[basename(path)](git(root, ['cat-file', 'blob', oid]).toString('utf8'));
+  const blob = baseBlob(root, baseSha, path);
+  return blob === null ? new Map() : INVENTORY_READERS[dependencyKey(path)](blob.toString('utf8'));
 }
 
 function changeOf(inventory, name, version) {
@@ -635,6 +927,45 @@ const findingOrder = (a, b) => byteOrder(a.file, b.file)
   || byteOrder(a.version, b.version)
   || byteOrder(a.advisory, b.advisory);
 
+async function runAdapter({ tool, file, lockfile, cwd, env, timeoutMs, context }) {
+  const adapter = TOOL_ADAPTERS[tool];
+  const cacheDir = adapter.cacheDir ? mkdtempSync(join(resolve(tmpdir()), 'steepy-pip-audit-cache-')) : null;
+  let run;
+  try {
+    run = await runTool({ tool, file, args: adapter.args(lockfile, { cacheDir }), cwd, env, timeoutMs });
+  } finally {
+    if (cacheDir !== null) rmSync(cacheDir, { recursive: true, force: true });
+  }
+  return interpretRun(tool, adapter, run, context, timeoutMs);
+}
+
+// A lockfile with no inventory reader: the same tool scans a copy of the base
+// file. A head finding whose name@version the base scan also reported is
+// pre-existing; otherwise it is added when the file is absent at the base and
+// updated when it existed. A failed base run leaves every change unknown.
+async function baseScanChange(root, baseSha, unit, run) {
+  const blob = baseBlob(root, baseSha, unit.file);
+  if (blob === null) return () => 'added';
+  const lockfile = basename(unit.file);
+  const dir = mkdtempSync(join(resolve(tmpdir()), 'steepy-dependency-base-'));
+  let outcome;
+  try {
+    writeFileSync(join(dir, lockfile), blob, { flag: 'wx', mode: 0o600 });
+    outcome = await runAdapter({ ...run, lockfile, cwd: dir, context: { lockfileText: () => blob.toString('utf8') } });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  if (outcome.reason !== undefined) return () => 'unknown';
+  const reported = new Set(outcome.findings.map(({ package: name, version }) => `${name}\0${version}`));
+  return (name, version) => (reported.has(`${name}\0${version}`) ? 'pre-existing' : 'updated');
+}
+
+async function baseChange(root, baseSha, unit, run) {
+  if (!Object.hasOwn(INVENTORY_READERS, dependencyKey(unit.file))) return baseScanChange(root, baseSha, unit, run);
+  const inventory = baseInventory(root, baseSha, unit.file);
+  return (name, version) => changeOf(inventory, nameKey(unit.ecosystem, name), version);
+}
+
 async function checkUnit(root, baseSha, unit, { env, timeoutMs, platform }) {
   const record = (status, tool, reason) => ({ ecosystem: unit.ecosystem, file: unit.file, status, tool, reason });
   // On an unsupported platform every unit, tool-less ones included, gets the platform reason.
@@ -642,24 +973,24 @@ async function checkUnit(root, baseSha, unit, { env, timeoutMs, platform }) {
   if (unit.kind !== 'lockfile') return { unit: record('not-verified', null, unit.reason), findings: [] };
   const lockfile = basename(unit.file);
   const cwd = joinPosix(root, dirname(unit.file));
-  const context = { headText: () => readFileSync(joinPosix(root, unit.file), 'utf8') };
+  const context = { lockfileText: () => readFileSync(joinPosix(root, unit.file), 'utf8') };
   const reasons = [];
   for (const tool of unit.tools) {
-    const adapter = TOOL_ADAPTERS[tool];
     const file = findTool(tool, env);
     if (file === null) {
       reasons.push(`${tool} missing`);
       continue;
     }
-    const run = await runTool({ tool, file, args: adapter.args(lockfile), cwd, env, timeoutMs });
-    const outcome = interpretRun(tool, adapter, run, context, timeoutMs);
+    const outcome = await runAdapter({ tool, file, lockfile, cwd, env, timeoutMs, context });
     if (outcome.reason !== undefined) {
       reasons.push(outcome.reason);
       continue;
     }
-    const inventory = outcome.findings.length > 0 ? baseInventory(root, baseSha, unit.file) : null;
+    const changeFor = outcome.findings.length > 0
+      ? await baseChange(root, baseSha, unit, { tool, file, env, timeoutMs })
+      : null;
     const findings = outcome.findings.map((found) => {
-      const finding = { file: unit.file, tool, ...found, change: changeOf(inventory, found.package, found.version) };
+      const finding = { file: unit.file, tool, ...found, change: changeFor(found.package, found.version) };
       return { ...finding, category: categoryOf(finding) };
     });
     return { unit: record('verified', tool, null), findings };
@@ -836,6 +1167,9 @@ const TOOL_INSTALL_HINTS = Object.freeze({
   'osv-scanner': Object.freeze(['brew install osv-scanner', 'https://github.com/google/osv-scanner']),
   npm: Object.freeze(['install Node.js, which includes npm']),
   pnpm: Object.freeze(['npm install -g pnpm']),
+  composer: Object.freeze(['brew install composer']),
+  uv: Object.freeze(['brew install uv']),
+  'pip-audit': Object.freeze(['uv tool install pip-audit', 'pipx install pip-audit']),
 });
 const ADD_LOCKFILE = 'add a lockfile';
 

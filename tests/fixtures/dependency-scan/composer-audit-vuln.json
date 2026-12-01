@@ -1,0 +1,63 @@
+{
+    "advisories": {
+        "acme/legacy": [
+            {
+                "advisoryId": "PKSA-aaaa-bbbb-cccc",
+                "packageName": "acme/legacy",
+                "affectedVersions": "<1.0.1",
+                "title": "Remote code execution in acme/legacy",
+                "cve": null,
+                "link": "https://example.test/advisories/acme-legacy",
+                "reportedAt": "2025-01-10T10:00:00+00:00",
+                "sources": [
+                    {
+                        "name": "FriendsOfPHP/security-advisories",
+                        "remoteId": "acme/legacy/2025-01-10.yaml"
+                    }
+                ],
+                "severity": null
+            }
+        ],
+        "guzzlehttp/guzzle": [
+            {
+                "advisoryId": "PKSA-yfw5-9gnj-n2c7",
+                "packageName": "guzzlehttp/guzzle",
+                "affectedVersions": ">=7,<7.4.5|>=4,<6.5.8",
+                "title": "Change in port should be considered a change in origin",
+                "cve": "CVE-2022-31091",
+                "link": "https://github.com/guzzle/guzzle/security/advisories/GHSA-q559-8m2m-g699",
+                "reportedAt": "2022-06-20T22:24:00+00:00",
+                "sources": [
+                    {
+                        "name": "FriendsOfPHP/security-advisories",
+                        "remoteId": "guzzlehttp/guzzle/CVE-2022-31091.yaml"
+                    },
+                    {
+                        "name": "GitHub",
+                        "remoteId": "GHSA-q559-8m2m-g699"
+                    }
+                ],
+                "severity": "high"
+            }
+        ],
+        "symfony/http-foundation": [
+            {
+                "advisoryId": "PKSA-b35n-565h-rs4q",
+                "packageName": "symfony/http-foundation",
+                "affectedVersions": ">=2.0.0,<5.4.46|>=6.0.0,<6.4.14",
+                "title": "Open redirect via browser-sanitized URLs",
+                "cve": "CVE-2024-50345",
+                "link": "https://symfony.com/cve-2024-50345",
+                "reportedAt": "2024-11-06T10:00:00+00:00",
+                "sources": [
+                    {
+                        "name": "GitHub",
+                        "remoteId": "GHSA-mrqx-rp3w-jpjp"
+                    }
+                ],
+                "severity": "medium"
+            }
+        ]
+    },
+    "abandoned": []
+}

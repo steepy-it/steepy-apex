@@ -2,16 +2,28 @@
 // `bin/` wrapper runs `node fake-tool.mjs <tool> "$@"`; the behavior comes from
 // FAKE_SCAN_<TOOL> (for example FAKE_SCAN_OSV_SCANNER=vuln); the `body` mode
 // prints a test-built output instead of a fixture. Every call appends
-// its argv and cwd to FAKE_SCAN_LOG so a test can assert what ran and how.
-// It never touches the network.
-import { appendFileSync, readFileSync } from 'node:fs';
+// its argv and cwd to FAKE_SCAN_LOG so a test can assert what ran and how;
+// a call with `--cache-dir` also records that directory's entries (null when
+// it does not exist). It never touches the network.
+import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 
 const [tool, ...args] = process.argv.slice(2);
 const variable = `FAKE_SCAN_${String(tool).toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
 const mode = process.env[variable] ?? 'unset';
 
+function entriesOf(dir) {
+  try {
+    return readdirSync(dir);
+  } catch {
+    return null;
+  }
+}
+
 if (process.env.FAKE_SCAN_LOG) {
-  appendFileSync(process.env.FAKE_SCAN_LOG, `${JSON.stringify({ tool, args, cwd: process.cwd() })}\n`);
+  const record = { tool, args, cwd: process.cwd() };
+  const cacheAt = args.indexOf('--cache-dir');
+  if (cacheAt !== -1) record.cacheDirEntries = entriesOf(args[cacheAt + 1]);
+  appendFileSync(process.env.FAKE_SCAN_LOG, `${JSON.stringify(record)}\n`);
 }
 
 const fixture = (name) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
@@ -27,7 +39,15 @@ const NPM_CLEAN = `${JSON.stringify({
 
 // Observed exit codes: osv-scanner 0 clean, 1 findings, 127 network failure
 // with an empty result list, 128 no package sources; npm and pnpm 0 clean and
-// 1 for both findings and errors.
+// 1 for both findings and errors; composer 0 clean, 1 findings or a bad or
+// missing lockfile, 100 network failure, always with a notice on stderr; uv 0
+// clean, 1 findings or a missing lockfile, 2 a bad lockfile or a network
+// failure, always with two experimental-feature warnings on stderr; pip-audit
+// 0 clean, 1 findings or any failure (a bad line, a missing file, the network).
+const COMPOSER_NOTICE = 'Composer is operating significantly slower than normal because you do not have the PHP curl extension enabled.\n';
+const UV_WARNINGS = 'warning: `uv audit` is experimental and may change without warning. Pass `--preview-features audit` to disable this warning.\n'
+  + 'warning: The `json` output format is experimental and may change without warning.\n';
+
 const BEHAVIORS = {
   'osv-scanner': {
     vuln: { stdout: () => fixture('osv-vuln.json'), code: 1 },
@@ -71,9 +91,83 @@ const BEHAVIORS = {
       code: 1,
     },
   },
+  composer: {
+    vuln: {
+      stdout: () => fixture('composer-audit-vuln.json'),
+      stderr: `${COMPOSER_NOTICE}Found 3 security vulnerability advisories affecting 3 packages.\n`,
+      code: 1,
+    },
+    clean: {
+      stdout: () => fixture('composer-audit-clean.json'),
+      stderr: `${COMPOSER_NOTICE}No security vulnerability advisories found.\n`,
+      code: 0,
+    },
+    error: {
+      stderr: `${COMPOSER_NOTICE}Valid composer.json and composer.lock files are required to run this command with --locked\n`,
+      code: 1,
+    },
+    network: {
+      stderr: `${COMPOSER_NOTICE}The "https://packagist.org/api/security-advisories/" file could not be downloaded: failed to open stream\n`,
+      code: 100,
+    },
+  },
+  uv: {
+    vuln: { stdout: () => fixture('uv-audit-vuln.json'), stderr: UV_WARNINGS, code: 1 },
+    clean: { stdout: () => fixture('uv-audit-clean.json'), stderr: UV_WARNINGS, code: 0 },
+    error: { stderr: `${UV_WARNINGS}error: Failed to parse \`uv.lock\`\n`, code: 2 },
+    network: { stderr: `${UV_WARNINGS}error: Failed to fetch: \`https://api.osv.dev/v1/querybatch\`\n`, code: 2 },
+    nolock: { stderr: `${UV_WARNINGS}error: Unable to find lockfile at \`uv.lock\`\n`, code: 1 },
+  },
+  'pip-audit': {
+    vuln: { stdout: () => fixture('pip-audit-vuln.json'), code: 1 },
+    skip: { stdout: () => fixture('pip-audit-skip.json'), code: 0 },
+    error: {
+      stderr: 'ERROR:pip_audit._cli:requirements.txt: invalid requirement on line 3: not a requirement\n',
+      code: 1,
+    },
+    network: {
+      stderr: 'Traceback (most recent call last):\n  File "pip_audit/_service/pypi.py", line 70, in query\n'
+        + "requests.exceptions.ConnectionError: HTTPSConnectionPool(host='pypi.org', port=443): Max retries exceeded\n",
+      code: 1,
+    },
+  },
 };
 
-if (mode === 'timeout') {
+// The name@version pairs a yarn v1 lockfile installs.
+function yarnInstalls(text) {
+  const installs = new Set();
+  let names = [];
+  for (const line of text.split('\n')) {
+    const version = /^ {2}version "([^"]+)"$/.exec(line);
+    if (version !== null) {
+      for (const name of names) installs.add(`${name}@${version[1]}`);
+    } else if (/^[^\s#].*:$/.test(line)) {
+      names = line.slice(0, -1).split(/,\s*/)
+        .map((key) => key.replace(/^"|"$/g, ''))
+        .map((key) => key.slice(0, key.lastIndexOf('@')));
+    }
+  }
+  return installs;
+}
+
+if (mode === 'yarn') {
+  // osv-scanner on the scanned yarn.lock: the osv-yarn-vuln.json packages it
+  // installs, or the no-sources error for a file that is not a yarn lockfile.
+  const text = readFileSync(args.at(-1), 'utf8');
+  if (!text.includes('# yarn lockfile v1')) {
+    process.stderr.write('No package sources found, --help for usage information.\n');
+    process.exitCode = 128;
+  } else {
+    const installs = yarnInstalls(text);
+    const output = JSON.parse(fixture('osv-yarn-vuln.json'));
+    for (const result of output.results) {
+      result.packages = result.packages.filter(({ package: pkg }) => installs.has(`${pkg.name}@${pkg.version}`));
+    }
+    const found = output.results.some((result) => result.packages.length > 0);
+    process.stdout.write(`${JSON.stringify(output)}\n`);
+    process.exitCode = found ? 1 : 0;
+  }
+} else if (mode === 'timeout') {
   // Stay alive until the caller converges the process group.
   setInterval(() => {}, 1_000);
 } else if (mode === 'flood') {
