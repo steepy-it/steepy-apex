@@ -1,0 +1,1007 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  accessSync,
+  constants,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import {
+  DEPENDENCY_FILES,
+  compareVersions,
+  dependencyFilesDigest,
+  fixedFromRange,
+  listDependencyFiles,
+  parseDependencyScanArtifact,
+  preflightDependencies,
+  renderDependencyScan,
+  scanDependencies,
+  writeDependencyScanArtifact,
+} from '../scripts/dependency-scan.mjs';
+import { observeSource } from '../scripts/source-observation.mjs';
+
+const sha256 = (value) => createHash('sha256').update(value).digest('hex');
+
+function findOnPath(name) {
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    if (!isAbsolute(dir)) continue;
+    const candidate = join(dir, name);
+    try {
+      if (!statSync(candidate).isFile()) continue;
+      accessSync(candidate, constants.X_OK);
+      return candidate;
+    } catch {
+      // keep looking
+    }
+  }
+  throw new Error(`${name} is required on PATH for this suite`);
+}
+
+const REAL_GIT = findOnPath('git');
+
+function withSandbox(body) {
+  const dir = mkdtempSync(join(tmpdir(), 'steepy-dependency-scan-'));
+  const cleanup = () => rmSync(dir, { recursive: true, force: true });
+  let result;
+  try {
+    result = body(dir);
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+  if (result instanceof Promise) return result.finally(cleanup);
+  cleanup();
+  return result;
+}
+
+function git(root, ...args) {
+  return execFileSync(REAL_GIT, args, { cwd: root, encoding: 'utf8' });
+}
+
+function put(root, path, text) {
+  mkdirSync(dirname(join(root, path)), { recursive: true });
+  writeFileSync(join(root, path), text);
+}
+
+function makeRepo(dir) {
+  const root = join(dir, 'repo');
+  mkdirSync(root);
+  git(root, 'init', '-q', '-b', 'main');
+  git(root, 'config', 'user.name', 'Test');
+  git(root, 'config', 'user.email', 'test@example.test');
+  git(root, 'config', 'commit.gpgsign', 'false');
+  put(root, '.gitignore', '.apex/work/\nignored/\n');
+  return root;
+}
+
+function commitAll(root, message = 'commit') {
+  git(root, 'add', '-A');
+  git(root, 'commit', '-qm', message);
+  return git(root, 'rev-parse', 'HEAD').trim();
+}
+
+const SCRIPT = fileURLToPath(new URL('../scripts/dependency-scan.mjs', import.meta.url));
+const FAKE_TOOL = fileURLToPath(new URL('./fixtures/dependency-scan/fake-tool.mjs', import.meta.url));
+const toolVariable = (tool) => `FAKE_SCAN_${tool.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
+
+// A private PATH holding only fake scanners and a link to the real git, so a
+// scanner installed on this machine can never run.
+function makeBin(dir, tools) {
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  for (const tool of tools) {
+    writeFileSync(
+      join(bin, tool),
+      `#!/bin/sh\nexec "${process.execPath}" "${FAKE_TOOL}" ${tool} "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
+  symlinkSync(REAL_GIT, join(bin, 'git'));
+  return bin;
+}
+
+function toolEnv(dir, bin, modes = {}) {
+  return {
+    PATH: bin,
+    HOME: dir,
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    FAKE_SCAN_LOG: join(dir, 'tools.log'),
+    ...Object.fromEntries(Object.entries(modes).map(([tool, mode]) => [toolVariable(tool), mode])),
+  };
+}
+
+function toolLog(dir) {
+  let text;
+  try {
+    text = readFileSync(join(dir, 'tools.log'), 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') return [];
+    throw error;
+  }
+  return text.split('\n').filter((line) => line !== '').map((line) => JSON.parse(line));
+}
+
+function packageLock(packages, extra = {}) {
+  const entries = Object.fromEntries(Object.entries(packages).map(([name, version]) => [
+    `node_modules/${name}`,
+    { version, resolved: `https://registry.npmjs.org/${name}/-/${name}-${version}.tgz` },
+  ]));
+  return `${JSON.stringify({
+    name: 'fixture-app',
+    version: '1.0.0',
+    lockfileVersion: 3,
+    requires: true,
+    packages: { '': { name: 'fixture-app', version: '1.0.0' }, ...entries, ...extra },
+  }, null, 2)}\n`;
+}
+
+const OSV_ARGS = ['scan', 'source', '--format', 'json', '--no-resolve', '--no-call-analysis=all', '-L'];
+
+// Base: minimist 1.2.0. Working tree: adds lodash 4.17.20 and evil-pkg 1.0.0
+// plus a linked workspace package that is not an installed dependency.
+function npmRepo(dir, baseLock = packageLock({ minimist: '1.2.0' })) {
+  const root = makeRepo(dir);
+  put(root, 'package.json', '{"name":"fixture-app","version":"1.0.0"}\n');
+  if (baseLock !== null) put(root, 'package-lock.json', baseLock);
+  const base = commitAll(root, 'baseline');
+  put(root, 'package-lock.json', packageLock(
+    { 'evil-pkg': '1.0.0', lodash: '4.17.20', minimist: '1.2.0' },
+    {
+      'node_modules/local-lib': { resolved: 'packages/local-lib', link: true },
+      'packages/local-lib': { name: 'local-lib', version: '0.0.1' },
+    },
+  ));
+  return { root, base };
+}
+
+const npmFinding = (fields) => ({ file: 'package-lock.json', ...fields });
+
+const OSV_FINDINGS = [
+  npmFinding({
+    tool: 'osv-scanner', package: 'evil-pkg', version: '1.0.0', change: 'added', advisory: 'MAL-2025-1234',
+    aliases: [], severity: 'high', reportedSeverity: 'unknown', fixed: 'none', category: 'human-decision',
+  }),
+  npmFinding({
+    tool: 'osv-scanner', package: 'lodash', version: '4.17.20', change: 'added', advisory: 'GHSA-35jh-r3h4-6jhm',
+    aliases: ['CVE-2021-23337'], severity: 'high', reportedSeverity: '7.2', fixed: '4.17.21', category: 'blocking',
+  }),
+  npmFinding({
+    tool: 'osv-scanner', package: 'minimist', version: '1.2.0', change: 'pre-existing', advisory: 'GHSA-vh95-rmgr-6w4m',
+    aliases: ['CVE-2020-7598'], severity: 'medium', reportedSeverity: 'MODERATE', fixed: '1.2.3', category: 'report',
+  }),
+  npmFinding({
+    tool: 'osv-scanner', package: 'minimist', version: '1.2.0', change: 'pre-existing', advisory: 'GHSA-xvch-5gv4-984h',
+    aliases: ['CVE-2021-44906'], severity: 'critical', reportedSeverity: '9.8', fixed: '1.2.6', category: 'report',
+  }),
+];
+
+const NPM_FINDINGS = [
+  npmFinding({
+    tool: 'npm', package: 'evil-pkg', version: '1.0.0', change: 'added', advisory: 'npm-1099999',
+    aliases: [], severity: 'critical', reportedSeverity: 'critical', fixed: 'none', category: 'human-decision',
+  }),
+  npmFinding({
+    tool: 'npm', package: 'lodash', version: '4.17.20', change: 'added', advisory: 'GHSA-29mw-wpgm-hmr9',
+    aliases: [], severity: 'medium', reportedSeverity: 'moderate', fixed: '4.17.21', category: 'report',
+  }),
+  npmFinding({
+    tool: 'npm', package: 'lodash', version: '4.17.20', change: 'added', advisory: 'GHSA-35jh-r3h4-6jhm',
+    aliases: [], severity: 'high', reportedSeverity: 'high', fixed: '4.17.21', category: 'blocking',
+  }),
+  npmFinding({
+    tool: 'npm', package: 'minimist', version: '1.2.0', change: 'pre-existing', advisory: 'GHSA-xvch-5gv4-984h',
+    aliases: [], severity: 'critical', reportedSeverity: 'critical', fixed: '1.2.6', category: 'report',
+  }),
+];
+
+const verified = (ecosystem, file, tool) => ({ ecosystem, file, status: 'verified', tool, reason: null });
+const notVerified = (ecosystem, file, reason) => ({ ecosystem, file, status: 'not-verified', tool: null, reason });
+
+test('compareVersions compares numeric dot segments and refuses anything else', () => {
+  assert.equal(compareVersions('1.2.3', '1.2.3'), 0);
+  assert.equal(compareVersions('v1.2.3', '1.2.3'), 0);
+  assert.equal(compareVersions('1.2', '1.2.0'), 0);
+  assert.equal(compareVersions('1.10.0', '1.9.9'), 1);
+  assert.equal(compareVersions('0.9.0', '1.0.0'), -1);
+  assert.equal(compareVersions('4.17.20', '4.17.21'), -1);
+  assert.equal(compareVersions('0', '0.0.1'), -1);
+  assert.equal(compareVersions('12345678901234567890.1', '12345678901234567890.0'), 1);
+  assert.equal(compareVersions('1.0.0-beta', '1.0.0'), null);
+  assert.equal(compareVersions('1.0.0', '1.0.0+build.1'), null);
+  assert.equal(compareVersions('vv1.0.0', '1.0.0'), null);
+  assert.equal(compareVersions('1..2', '1.2'), null);
+  assert.equal(compareVersions('', '1.0.0'), null);
+  assert.equal(compareVersions('1.x', '1.0'), null);
+  assert.equal(compareVersions(undefined, '1.0.0'), null);
+});
+
+test('fixedFromRange reads a fixed version only from one unambiguous npm clause', () => {
+  assert.equal(fixedFromRange('<4.17.21', '4.17.20', 'npm'), '4.17.21');
+  assert.equal(fixedFromRange('<4.17.21', '4.17.21', 'npm'), 'none');
+  assert.equal(fixedFromRange('>=1.0.0 <1.2.3 || <0.9.0', '1.1.0', 'npm'), '1.2.3');
+  assert.equal(fixedFromRange('>=1.0.0 <1.2.3 || <0.9.0', '0.5.0', 'npm'), '0.9.0');
+  assert.equal(fixedFromRange('>=1.0.0 <1.2.3 || <0.9.0', '1.5.0', 'npm'), 'none');
+  assert.equal(fixedFromRange('<0.2.4 || >=1.0.0 <1.2.6', '1.2.0', 'npm'), '1.2.6');
+  assert.equal(fixedFromRange('^1.2.0', '1.2.5', 'npm'), 'none');
+  assert.equal(fixedFromRange('~1.2.0', '1.2.5', 'npm'), 'none');
+  assert.equal(fixedFromRange('*', '1.0.0', 'npm'), 'none');
+  assert.equal(fixedFromRange('1.0.0 - 1.2.5', '1.1.0', 'npm'), 'none');
+  assert.equal(fixedFromRange('<2.0.0 || <3.0.0', '1.0.0', 'npm'), 'none', 'two matching clauses');
+  assert.equal(fixedFromRange('<=1.2.3', '1.0.0', 'npm'), 'none', 'no <X comparator');
+  assert.equal(fixedFromRange('>=1.0.0 =1.0.0 >0.9.0 <1.0.1', '1.0.0', 'npm'), '1.0.1');
+  // An unreadable clause might also contain the installed version, so the
+  // single matching clause cannot be proven unique.
+  assert.equal(fixedFromRange('<1.0.0 || ^2.0.0', '0.5.0', 'npm'), 'none');
+  assert.equal(fixedFromRange('<4.17.21', '4.17.20-beta', 'npm'), 'none');
+  assert.equal(fixedFromRange('<4.17.21-rc.1', '4.17.20', 'npm'), 'none');
+  assert.equal(fixedFromRange('', '1.0.0', 'npm'), 'none');
+  assert.throws(() => fixedFromRange('<1.0.0', '0.5.0', 'cobol'), /unknown range syntax/);
+});
+
+test('DEPENDENCY_FILES is a frozen table of the JavaScript lockfiles and their manifest', () => {
+  assert.ok(Object.isFrozen(DEPENDENCY_FILES));
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(DEPENDENCY_FILES).map(([name, entry]) => [name, { ...entry }])),
+    {
+      'package-lock.json': { ecosystem: 'npm', kind: 'lockfile', tools: ['osv-scanner', 'npm'] },
+      'pnpm-lock.yaml': { ecosystem: 'pnpm', kind: 'lockfile', tools: ['osv-scanner', 'pnpm'] },
+      'package.json': {
+        ecosystem: 'npm', kind: 'manifest', tools: [], lockfiles: ['package-lock.json', 'pnpm-lock.yaml'],
+      },
+    },
+  );
+  for (const entry of Object.values(DEPENDENCY_FILES)) {
+    assert.ok(Object.isFrozen(entry));
+    assert.ok(Object.isFrozen(entry.tools));
+  }
+});
+
+test('listDependencyFiles keeps tracked and unignored untracked ordinary dependency files only', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package.json', '{}\n');
+  put(root, 'package-lock.json', '{}\n');
+  put(root, 'old/package-lock.json', '{}\n');
+  put(root, 'vendor/node_modules/left/package.json', '{}\n');
+  put(root, 'README.md', 'readme\n');
+  commitAll(root, 'baseline');
+  rmSync(join(root, 'old/package-lock.json'));
+  put(root, 'web/pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+  put(root, 'node_modules/lodash/package.json', '{}\n');
+  put(root, 'ignored/package-lock.json', '{}\n');
+  put(root, 'real/lock.json', '{}\n');
+  mkdirSync(join(root, 'linked'));
+  symlinkSync('../real/lock.json', join(root, 'linked/package-lock.json'));
+
+  assert.deepEqual(listDependencyFiles(root), ['package-lock.json', 'package.json', 'web/pnpm-lock.yaml']);
+  const expected = sha256([
+    `package-lock.json\0${sha256('{}\n')}\n`,
+    `package.json\0${sha256('{}\n')}\n`,
+    `web/pnpm-lock.yaml\0${sha256("lockfileVersion: '9.0'\n")}\n`,
+  ].join(''));
+  assert.equal(dependencyFilesDigest(root), expected);
+}));
+
+test('dependencyFilesDigest of a repository without dependency files is the empty-string digest', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'README.md', 'readme\n');
+  commitAll(root);
+  assert.deepEqual(listDependencyFiles(root), []);
+  assert.equal(dependencyFilesDigest(root), sha256(''));
+}));
+
+test('listDependencyFiles refuses a directory below the Git top level', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'web/package.json', '{}\n');
+  commitAll(root);
+  assert.throws(() => listDependencyFiles(join(root, 'web')), /top level/);
+}));
+
+test('scan runs osv-scanner first and classifies each advisory against the base lockfile', () => withSandbox(async (dir) => {
+  const { root, base } = npmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const report = await scanDependencies({
+    repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln', npm: 'vuln' }),
+  });
+
+  assert.equal(report.version, 1);
+  assert.equal(report.base, base);
+  assert.equal(report.head, 'working tree');
+  assert.equal(report.sourceSnapshot, observeSource(root).digest);
+  assert.equal(report.dependencyFilesDigest, dependencyFilesDigest(root));
+  assert.equal(report.dependencyChanged, true);
+  assert.deepEqual(report.units, [verified('npm', 'package-lock.json', 'osv-scanner')]);
+  assert.deepEqual(report.findings, OSV_FINDINGS);
+  assert.deepEqual(toolLog(dir), [
+    { tool: 'osv-scanner', args: [...OSV_ARGS, 'package-lock.json'], cwd: realpathSync(root) },
+  ]);
+}));
+
+test('a base lockfile with the package at another version makes the finding updated', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir, packageLock({ lodash: '4.17.15', minimist: '1.2.0' }));
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  const lodash = report.findings.find((finding) => finding.package === 'lodash');
+  assert.equal(lodash.change, 'updated');
+  assert.equal(lodash.category, 'blocking');
+}));
+
+test('a lockfile absent at the base makes every finding added', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir, null);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  assert.deepEqual(report.findings.map(({ package: name, change, category }) => [name, change, category]), [
+    ['evil-pkg', 'added', 'human-decision'],
+    ['lodash', 'added', 'blocking'],
+    ['minimist', 'added', 'report'],
+    ['minimist', 'added', 'blocking'],
+  ]);
+}));
+
+test('an unreadable base inventory makes every change unknown and every high finding a human decision', () => withSandbox(async (dir) => {
+  const v1 = `${JSON.stringify({ name: 'fixture-app', lockfileVersion: 1, dependencies: { minimist: { version: '1.2.0' } } })}\n`;
+  const { root } = npmRepo(dir, v1);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  assert.deepEqual(report.findings.map(({ package: name, change, category }) => [name, change, category]), [
+    ['evil-pkg', 'unknown', 'human-decision'],
+    ['lodash', 'unknown', 'human-decision'],
+    ['minimist', 'unknown', 'report'],
+    ['minimist', 'unknown', 'human-decision'],
+  ]);
+}));
+
+test('npm audit runs only after osv-scanner fails and reads installed versions from the head lockfile', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const report = await scanDependencies({
+    repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'network', npm: 'vuln' }),
+  });
+  assert.deepEqual(report.units, [verified('npm', 'package-lock.json', 'npm')]);
+  assert.deepEqual(report.findings, NPM_FINDINGS);
+  assert.deepEqual(toolLog(dir).map(({ tool, args }) => [tool, args]), [
+    ['osv-scanner', [...OSV_ARGS, 'package-lock.json']],
+    ['npm', ['audit', '--json']],
+  ]);
+}));
+
+const OSV_FAILURES = [
+  ['missing', 'osv-scanner missing'],
+  ['error', 'osv-scanner exited 128: No package sources found, --help for usage information.'],
+  ['network', 'osv-scanner exited 127: failed to query OSV: Post "https://api.osv.dev/v1/querybatch": dial tcp: lookup api.osv.dev: no such host'],
+  ['timeout', 'osv-scanner timed out after 300ms'],
+  ['unparsable', 'osv-scanner output unparsable'],
+  ['flood', 'osv-scanner output exceeded 64 MiB'],
+  ['unstartable', 'osv-scanner could not start: ENOENT'],
+];
+
+for (const [kind, reason] of OSV_FAILURES) {
+  // The timeout bounds a regression in the bounded run: it fails, never hangs.
+  test(`an osv-scanner ${kind} failure moves on to npm and a unit no tool checks stays not verified`, { timeout: 30_000 }, () => withSandbox(async (dir) => {
+    const { root } = npmRepo(dir);
+    const bin = makeBin(dir, kind === 'missing' ? ['npm'] : ['osv-scanner', 'npm']);
+    if (kind === 'unstartable') {
+      // Found on PATH and executable, but its interpreter does not exist.
+      writeFileSync(join(bin, 'osv-scanner'), '#!/nonexistent/interpreter\n', { mode: 0o755 });
+    }
+    const report = await scanDependencies({
+      repoRoot: root,
+      base: 'HEAD',
+      timeoutMs: 300,
+      env: toolEnv(dir, bin, { 'osv-scanner': kind, npm: 'error' }),
+    });
+    assert.deepEqual(report.units, [notVerified(
+      'npm',
+      'package-lock.json',
+      `${reason}; npm exited 1: npm error audit This command requires an existing lockfile.`,
+    )]);
+    assert.deepEqual(report.findings, []);
+    assert.deepEqual(
+      toolLog(dir).map(({ tool }) => tool),
+      kind === 'missing' || kind === 'unstartable' ? ['npm'] : ['osv-scanner', 'npm'],
+    );
+  }));
+}
+
+test('npm failures are reasons, never findings', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir);
+  for (const [mode, reason] of [
+    ['network', 'npm exited 1: npm error audit endpoint returned an error'],
+    ['mixed', 'npm exited 1: npm error audit endpoint returned an error'],
+    ['unparsable', 'npm output unparsable'],
+  ]) {
+    const bin = join(dir, `bin-${mode}`);
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'npm'), `#!/bin/sh\nexec "${process.execPath}" "${FAKE_TOOL}" npm "$@"\n`, { mode: 0o755 });
+    const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { npm: mode }) });
+    assert.deepEqual(report.units, [notVerified('npm', 'package-lock.json', `osv-scanner missing; ${reason}`)]);
+    assert.deepEqual(report.findings, []);
+  }
+}));
+
+const PNPM_V9_HEAD = `lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      '@babel/traverse':
+        specifier: 7.22.5
+        version: 7.22.5(supports-color@5.5.0)
+      evil-pkg:
+        specifier: 1.0.0
+        version: 1.0.0
+      lodash:
+        specifier: 4.17.20
+        version: 4.17.20
+
+packages:
+
+  '@babel/traverse@7.22.5':
+    resolution: {integrity: sha512-aaaa}
+
+  evil-pkg@1.0.0:
+    resolution: {integrity: sha512-bbbb}
+
+  lodash@4.17.20:
+    resolution: {integrity: sha512-cccc}
+
+snapshots:
+
+  '@babel/traverse@7.22.5(supports-color@5.5.0)': {}
+
+  evil-pkg@1.0.0: {}
+
+  lodash@4.17.20: {}
+`;
+
+const PNPM_BASES = {
+  v9: {
+    text: `lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    dependencies:
+      lodash:
+        specifier: 4.17.15
+        version: 4.17.15
+
+packages:
+
+  '@babel/traverse@7.22.5':
+    resolution: {integrity: sha512-aaaa}
+
+  lodash@4.17.15:
+    resolution: {integrity: sha512-dddd}
+
+snapshots:
+
+  evil-pkg@1.0.0: {}
+`,
+    changes: [['@babel/traverse', 'pre-existing', 'report'], ['evil-pkg', 'added', 'human-decision'], ['lodash', 'updated', 'blocking']],
+  },
+  v6: {
+    text: `lockfileVersion: '6.0'
+
+dependencies:
+  '@babel/traverse':
+    specifier: 7.22.5
+    version: 7.22.5(supports-color@5.5.0)
+  lodash:
+    specifier: 4.17.20
+    version: 4.17.20
+
+packages:
+
+  /@babel/traverse@7.22.5(supports-color@5.5.0):
+    resolution: {integrity: sha512-aaaa}
+    dev: false
+
+  /lodash@4.17.20:
+    resolution: {integrity: sha512-cccc}
+    dev: false
+`,
+    changes: [['@babel/traverse', 'pre-existing', 'report'], ['evil-pkg', 'added', 'human-decision'], ['lodash', 'pre-existing', 'report']],
+  },
+  v5: {
+    text: `lockfileVersion: 5.4
+
+packages:
+
+  /lodash/4.17.20:
+    resolution: {integrity: sha512-cccc}
+`,
+    changes: [['@babel/traverse', 'unknown', 'human-decision'], ['evil-pkg', 'unknown', 'human-decision'], ['lodash', 'unknown', 'human-decision']],
+  },
+};
+
+for (const [label, { text, changes }] of Object.entries(PNPM_BASES)) {
+  test(`pnpm audit runs with --ignore-pnpmfile and classifies against a ${label} base lockfile`, () => withSandbox(async (dir) => {
+    const root = makeRepo(dir);
+    put(root, 'package.json', '{"name":"fixture-app"}\n');
+    put(root, 'pnpm-lock.yaml', text);
+    commitAll(root, 'baseline');
+    put(root, 'pnpm-lock.yaml', PNPM_V9_HEAD);
+    const bin = makeBin(dir, ['osv-scanner', 'pnpm']);
+    const report = await scanDependencies({
+      repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'error', pnpm: 'vuln' }),
+    });
+    assert.deepEqual(report.units, [verified('pnpm', 'pnpm-lock.yaml', 'pnpm')]);
+    assert.deepEqual(toolLog(dir).map(({ tool, args, cwd }) => [tool, args, cwd]), [
+      ['osv-scanner', [...OSV_ARGS, 'pnpm-lock.yaml'], realpathSync(root)],
+      ['pnpm', ['audit', '--json', '--ignore-pnpmfile'], realpathSync(root)],
+    ]);
+    assert.deepEqual(
+      report.findings.map(({ package: name, change, category }) => [name, change, category]),
+      changes,
+    );
+    if (label === 'v9') {
+      assert.deepEqual(report.findings, [
+        {
+          file: 'pnpm-lock.yaml', tool: 'pnpm', package: '@babel/traverse', version: '7.22.5', change: 'pre-existing',
+          advisory: 'GHSA-67hx-6x53-jw92', aliases: [], severity: 'critical', reportedSeverity: 'critical',
+          fixed: '7.23.2', category: 'report',
+        },
+        {
+          file: 'pnpm-lock.yaml', tool: 'pnpm', package: 'evil-pkg', version: '1.0.0', change: 'added',
+          advisory: 'npm-1099999', aliases: [], severity: 'critical', reportedSeverity: 'critical',
+          fixed: 'none', category: 'human-decision',
+        },
+        {
+          file: 'pnpm-lock.yaml', tool: 'pnpm', package: 'lodash', version: '4.17.20', change: 'updated',
+          advisory: 'GHSA-35jh-r3h4-6jhm', aliases: [], severity: 'high', reportedSeverity: 'high',
+          fixed: '4.17.21', category: 'blocking',
+        },
+      ]);
+    }
+  }));
+}
+
+test('pnpm clean output verifies the unit and pnpm errors are reasons', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package.json', '{"name":"fixture-app"}\n');
+  commitAll(root, 'baseline');
+  put(root, 'pnpm-lock.yaml', PNPM_V9_HEAD);
+  const bin = makeBin(dir, ['pnpm']);
+  const clean = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { pnpm: 'clean' }) });
+  assert.deepEqual(clean.units, [verified('pnpm', 'pnpm-lock.yaml', 'pnpm')]);
+  assert.deepEqual(clean.findings, []);
+  const failed = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { pnpm: 'error' }) });
+  assert.deepEqual(failed.units, [notVerified(
+    'pnpm',
+    'pnpm-lock.yaml',
+    'osv-scanner missing; pnpm exited 1: ERR_PNPM_AUDIT_NO_LOCKFILE  No pnpm-lock.yaml found: Cannot audit a project without a lockfile',
+  )]);
+}));
+
+test('scan units follow the changed directories and the lockfiles present in them', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'api/package.json', '{"name":"api"}\n');
+  put(root, 'api/package-lock.json', packageLock({}));
+  put(root, 'web/package.json', '{"name":"web"}\n');
+  put(root, 'web/package-lock.json', packageLock({}));
+  put(root, 'web/pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  put(root, 'gone/package.json', '{"name":"gone"}\n');
+  put(root, 'vendor/node_modules/left/package.json', '{"name":"left"}\n');
+  commitAll(root, 'baseline');
+  put(root, 'web/package.json', '{"name":"web","version":"2.0.0"}\n');
+  put(root, 'docs/package.json', '{"name":"docs","version":"2.0.0"}\n');
+  rmSync(join(root, 'gone/package.json'));
+  put(root, 'vendor/node_modules/left/package.json', '{"name":"left","version":"2.0.0"}\n');
+  put(root, 'tools/package.json', '{"name":"tools"}\n');
+  put(root, 'tools/package-lock.json', packageLock({}));
+  put(root, 'ignored/package-lock.json', packageLock({}));
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'clean' }) });
+  assert.equal(report.dependencyChanged, true);
+  assert.deepEqual(report.units, [
+    notVerified('npm', 'docs/package.json', 'no lockfile to audit'),
+    verified('npm', 'tools/package-lock.json', 'osv-scanner'),
+    verified('npm', 'web/package-lock.json', 'osv-scanner'),
+    verified('pnpm', 'web/pnpm-lock.yaml', 'osv-scanner'),
+  ]);
+  assert.deepEqual(report.findings, []);
+  const real = realpathSync(root);
+  assert.deepEqual(toolLog(dir).map(({ args, cwd }) => [args.at(-1), cwd]), [
+    ['package-lock.json', join(real, 'tools')],
+    ['package-lock.json', join(real, 'web')],
+    ['pnpm-lock.yaml', join(real, 'web')],
+  ]);
+}));
+
+test('no changed dependency file means no units and no tool run', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package.json', '{"name":"fixture-app"}\n');
+  put(root, 'package-lock.json', packageLock({ lodash: '4.17.20' }));
+  commitAll(root, 'baseline');
+  put(root, 'src/index.js', 'export {};\n');
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  assert.equal(report.dependencyChanged, false);
+  assert.deepEqual(report.units, []);
+  assert.deepEqual(report.findings, []);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('an unsupported platform runs nothing and leaves every unit not verified', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const report = await scanDependencies({
+    repoRoot: root, base: 'HEAD', platform: 'win32', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln', npm: 'vuln' }),
+  });
+  assert.deepEqual(report.units, [
+    notVerified('npm', 'docs/package.json', 'no lockfile to audit'),
+    notVerified('npm', 'package-lock.json', 'bounded tool runs are supported only on linux and darwin'),
+  ]);
+  assert.deepEqual(report.findings, []);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('a detached HEAD records the source snapshot as unavailable', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir);
+  git(root, 'checkout', '-q', '--detach');
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'clean' }) });
+  assert.match(report.sourceSnapshot, /^unavailable \([^\n]+\)$/);
+}));
+
+test('scan refuses a bad base or timing before running any tool', () => withSandbox(async (dir) => {
+  const { root } = npmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  await assert.rejects(scanDependencies({ repoRoot: root, base: 'no-such-ref', env }), /base/);
+  await assert.rejects(scanDependencies({ repoRoot: root, base: '--output=x', env }), /base/);
+  await assert.rejects(scanDependencies({ repoRoot: root, base: 'HEAD', timeoutMs: -1, env }), /timeoutMs/);
+  await assert.rejects(scanDependencies({ repoRoot: root, base: 'HEAD', timeoutMs: Number.NaN, env }), /timeoutMs/);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+const ARTIFACT = '.apex/work/tasks/2026-12-01-demo/dependency-scan.md';
+
+test('the no-change artifact is canonical and parses back', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package-lock.json', packageLock({ lodash: '4.17.20' }));
+  const base = commitAll(root, 'baseline');
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin) });
+  const written = writeDependencyScanArtifact(root, ARTIFACT, report);
+  const text = readFileSync(join(root, ARTIFACT), 'utf8');
+  assert.equal(written.path, ARTIFACT);
+  assert.equal(text, [
+    '# Dependency scan',
+    '',
+    `- **Base:** ${base}`,
+    '- **Head:** working tree',
+    `- **Source snapshot:** ${observeSource(root).digest}`,
+    `- **Dependency files digest:** ${dependencyFilesDigest(root)}`,
+    '- **Dependency change:** no',
+    '',
+    '## Ecosystems',
+    '',
+    'No dependency manifest or lockfile changed between the base and the working tree.',
+    '',
+    '## Findings',
+    '',
+    '- none',
+    '',
+  ].join('\n'));
+  assert.deepEqual(parseDependencyScanArtifact(text), {
+    base,
+    head: 'working tree',
+    sourceSnapshot: observeSource(root).digest,
+    dependencyFilesDigest: dependencyFilesDigest(root),
+    dependencyChanged: false,
+  });
+}));
+
+test('the findings artifact lists every unit and finding in canonical order', () => withSandbox(async (dir) => {
+  const { root, base } = npmRepo(dir);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanDependencies({ repoRoot: root, base: 'HEAD', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  const reversed = { ...report, units: [...report.units].reverse(), findings: [...report.findings].reverse() };
+  assert.equal(renderDependencyScan(reversed), [
+    '# Dependency scan',
+    '',
+    `- **Base:** ${base}`,
+    '- **Head:** working tree',
+    `- **Source snapshot:** ${report.sourceSnapshot}`,
+    `- **Dependency files digest:** ${report.dependencyFilesDigest}`,
+    '- **Dependency change:** yes',
+    '',
+    '## Ecosystems',
+    '',
+    '| Ecosystem | File | Tool | Status | Reason |',
+    '|---|---|---|---|---|',
+    '| npm | `docs/package.json` | — | not verified | no lockfile to audit |',
+    '| npm | `package-lock.json` | osv-scanner | verified | — |',
+    '',
+    '## Findings',
+    '',
+    '| Package | Version | Change | Advisory | Aliases | Severity | Reported severity | Fixed | Category | File | Tool |',
+    '|---|---|---|---|---|---|---|---|---|---|---|',
+    '| evil-pkg | 1.0.0 | added | MAL-2025-1234 | — | high | unknown | none | human-decision | `package-lock.json` | osv-scanner |',
+    '| lodash | 4.17.20 | added | GHSA-35jh-r3h4-6jhm | CVE-2021-23337 | high | 7.2 | 4.17.21 | blocking | `package-lock.json` | osv-scanner |',
+    '| minimist | 1.2.0 | pre-existing | GHSA-vh95-rmgr-6w4m | CVE-2020-7598 | medium | MODERATE | 1.2.3 | report | `package-lock.json` | osv-scanner |',
+    '| minimist | 1.2.0 | pre-existing | GHSA-xvch-5gv4-984h | CVE-2021-44906 | critical | 9.8 | 1.2.6 | report | `package-lock.json` | osv-scanner |',
+    '',
+  ].join('\n'));
+}));
+
+const SHA = 'a'.repeat(40);
+const DIGEST = 'b'.repeat(64);
+const syntheticReport = (overrides = {}) => ({
+  version: 1,
+  base: SHA,
+  head: 'working tree',
+  sourceSnapshot: DIGEST,
+  dependencyFilesDigest: DIGEST,
+  dependencyChanged: true,
+  units: [],
+  findings: [],
+  ...overrides,
+});
+
+test('artifact cells strip control characters, escape pipes and stay bounded', () => {
+  const long = 'x'.repeat(300);
+  const text = renderDependencyScan(syntheticReport({
+    units: [
+      { ecosystem: 'npm', file: 'a`b/package-lock.json', status: 'not-verified', tool: null, reason: 'npm exited 1: bad\r\nline | here' },
+    ],
+    findings: [{
+      file: 'a`b/package-lock.json', tool: 'npm', package: 'evil|pkg\u0007', version: long, change: 'added',
+      advisory: 'GHSA-aaaa-bbbb-cccc', aliases: ['CVE-1|2', 'CVE-3'], severity: 'high', reportedSeverity: 'high',
+      fixed: 'none', category: 'human-decision',
+    }],
+  }));
+  const lines = text.split('\n');
+  assert.ok(lines.includes('| npm | `` a`b/package-lock.json `` | — | not verified | npm exited 1: bad line \\| here |'));
+  assert.ok(lines.includes(`| evil\\|pkg | ${'x'.repeat(200)} | added | GHSA-aaaa-bbbb-cccc | CVE-1\\|2, CVE-3 | high | high | none | human-decision | \`\` a\`b/package-lock.json \`\` | npm |`));
+  assert.ok(!/[\x00-\x09\x0B-\x1F\x7F]/.test(text));
+});
+
+test('a changed dependency file with no remaining unit renders an empty ecosystem list', () => {
+  const text = renderDependencyScan(syntheticReport());
+  assert.match(text, /## Ecosystems\n\n- none\n\n## Findings\n\n- none\n$/);
+});
+
+test('parseDependencyScanArtifact round-trips the header and rejects malformed headers', () => {
+  const unavailable = 'unavailable (source observations do not support Git submodules)';
+  for (const report of [syntheticReport(), syntheticReport({ sourceSnapshot: unavailable, dependencyChanged: false })]) {
+    assert.deepEqual(parseDependencyScanArtifact(renderDependencyScan(report)), {
+      base: report.base,
+      head: 'working tree',
+      sourceSnapshot: report.sourceSnapshot,
+      dependencyFilesDigest: report.dependencyFilesDigest,
+      dependencyChanged: report.dependencyChanged,
+    });
+  }
+  const good = renderDependencyScan(syntheticReport());
+  const broken = [
+    good.replace('# Dependency scan\n', '# Something else\n'),
+    good.replace(`- **Base:** ${SHA}\n`, ''),
+    good.replace(`- **Base:** ${SHA}`, '- **Base:** main'),
+    good.replace('- **Head:** working tree', '- **Head:** HEAD'),
+    good.replace(`- **Source snapshot:** ${DIGEST}`, '- **Source snapshot:** later'),
+    good.replace(`- **Dependency files digest:** ${DIGEST}`, '- **Dependency files digest:** abc'),
+    good.replace('- **Dependency change:** yes', '- **Dependency change:** maybe'),
+    good.replace('- **Dependency change:** yes', '- **Dependency change:** yes\n- **Dependency change:** no'),
+  ];
+  for (const text of broken) assert.throws(() => parseDependencyScanArtifact(text), /dependency scan artifact/);
+  assert.throws(() => renderDependencyScan(syntheticReport({ base: 'main' })), /base/);
+});
+
+test('writeDependencyScanArtifact writes only the confined dependency-scan work output', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  const report = syntheticReport();
+  assert.throws(() => writeDependencyScanArtifact(root, '.apex/work/tasks/2026-12-01-demo/review-report.md', report), /work path/);
+  assert.throws(() => writeDependencyScanArtifact(root, 'dependency-scan.md', report), /work path/);
+  assert.throws(() => writeDependencyScanArtifact(root, '.apex/work/tasks/../dependency-scan.md', report), /work path/);
+  const written = writeDependencyScanArtifact(root, ARTIFACT, report);
+  assert.deepEqual(written, { path: ARTIFACT, bytes: Buffer.byteLength(renderDependencyScan(report)) });
+  assert.equal(readFileSync(join(root, ARTIFACT), 'utf8'), renderDependencyScan(report));
+}));
+
+const OSV_INSTALL = ['brew install osv-scanner', 'https://github.com/google/osv-scanner'];
+
+test('preflight lists every unit, the tools on PATH, and install hints without running anything', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package.json', '{"name":"fixture-app"}\n');
+  put(root, 'package-lock.json', packageLock({ lodash: '4.17.20' }));
+  put(root, 'web/package.json', '{"name":"web"}\n');
+  put(root, 'web/pnpm-lock.yaml', PNPM_V9_HEAD);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  commitAll(root, 'baseline');
+
+  const npmOnly = makeBin(dir, ['npm']);
+  assert.deepEqual(preflightDependencies({ repoRoot: root, env: toolEnv(dir, npmOnly, { npm: 'vuln' }) }), {
+    version: 1,
+    mode: 'preflight',
+    units: [
+      { ecosystem: 'npm', file: 'docs/package.json', tools: [], available: [], covered: false },
+      { ecosystem: 'npm', file: 'package-lock.json', tools: ['osv-scanner', 'npm'], available: ['npm'], covered: true },
+      { ecosystem: 'pnpm', file: 'web/pnpm-lock.yaml', tools: ['osv-scanner', 'pnpm'], available: [], covered: false },
+    ],
+    allCovered: false,
+    suggestions: [
+      { ecosystem: 'npm', install: ['add a lockfile'] },
+      { ecosystem: 'pnpm', install: [...OSV_INSTALL, 'npm install -g pnpm'] },
+    ],
+  });
+
+  const empty = join(dir, 'empty-bin');
+  mkdirSync(empty);
+  const bare = preflightDependencies({ repoRoot: root, env: toolEnv(dir, empty) });
+  assert.equal(bare.allCovered, false);
+  assert.deepEqual(bare.suggestions, [
+    { ecosystem: 'npm', install: [...OSV_INSTALL, 'install Node.js, which includes npm', 'add a lockfile'] },
+    { ecosystem: 'pnpm', install: [...OSV_INSTALL, 'npm install -g pnpm'] },
+  ]);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('preflight reports full coverage when a scanner is on PATH', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package-lock.json', packageLock({}));
+  put(root, 'web/pnpm-lock.yaml', PNPM_V9_HEAD);
+  commitAll(root, 'baseline');
+  const bin = makeBin(dir, ['osv-scanner']);
+  assert.deepEqual(preflightDependencies({ repoRoot: root, env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) }), {
+    version: 1,
+    mode: 'preflight',
+    units: [
+      { ecosystem: 'npm', file: 'package-lock.json', tools: ['osv-scanner', 'npm'], available: ['osv-scanner'], covered: true },
+      { ecosystem: 'pnpm', file: 'web/pnpm-lock.yaml', tools: ['osv-scanner', 'pnpm'], available: ['osv-scanner'], covered: true },
+    ],
+    allCovered: true,
+    suggestions: [],
+  });
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+function runCli(args, { env, cwd }) {
+  return spawnSync(process.execPath, [SCRIPT, ...args], { env, cwd, encoding: 'utf8' });
+}
+
+const assertOneErrorLine = (result, pattern) => {
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /^steepy dependency-scan: [^\n]+\n$/);
+  assert.match(result.stderr, pattern);
+};
+
+test('the scan CLI writes the artifact and prints one bounded receipt line', () => withSandbox((dir) => {
+  const { root, base } = npmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const result = runCli(
+    ['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT, '--timeout-ms', '5000'],
+    { env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }), cwd: dir },
+  );
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, `${JSON.stringify({
+    version: 1,
+    mode: 'scan',
+    artifact: ARTIFACT,
+    base,
+    dependencyChanged: true,
+    units: [{ ecosystem: 'npm', file: 'package-lock.json', status: 'verified', tool: 'osv-scanner' }],
+    counts: { blocking: 1, humanDecision: 1, report: 2 },
+    unverified: [],
+  })}\n`);
+  const header = parseDependencyScanArtifact(readFileSync(join(root, ARTIFACT), 'utf8'));
+  assert.equal(header.base, base);
+  assert.equal(header.dependencyChanged, true);
+}));
+
+test('the scan CLI never runs a tool from a relative PATH entry and reports unverified ecosystems', () => withSandbox((dir) => {
+  const { root } = npmRepo(dir);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  writeFileSync(
+    join(root, 'osv-scanner'),
+    `#!/bin/sh\nexec "${process.execPath}" "${FAKE_TOOL}" osv-scanner "$@"\n`,
+    { mode: 0o755 },
+  );
+  const bin = makeBin(dir, ['npm']);
+  const env = { ...toolEnv(dir, bin, { 'osv-scanner': 'vuln', npm: 'error' }), PATH: `.${delimiter}${delimiter}${bin}` };
+  const result = runCli(['scan', '--repo-root', '.', '--base', 'HEAD', '--output', ARTIFACT], { env, cwd: root });
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  const receipt = JSON.parse(result.stdout);
+  assert.deepEqual(receipt.units, [
+    { ecosystem: 'npm', file: 'docs/package.json', status: 'not-verified', reason: 'no lockfile to audit' },
+    {
+      ecosystem: 'npm',
+      file: 'package-lock.json',
+      status: 'not-verified',
+      reason: 'osv-scanner missing; npm exited 1: npm error audit This command requires an existing lockfile.',
+    },
+  ]);
+  assert.deepEqual(receipt.counts, { blocking: 0, humanDecision: 0, report: 0 });
+  assert.deepEqual(receipt.unverified, ['npm']);
+  assert.deepEqual(toolLog(dir).map(({ tool }) => tool), ['npm']);
+}));
+
+test('the preflight CLI prints its receipt', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package-lock.json', packageLock({}));
+  commitAll(root, 'baseline');
+  const bin = makeBin(dir, ['npm']);
+  const result = runCli(['preflight', '--repo-root', root], { env: toolEnv(dir, bin), cwd: dir });
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, `${JSON.stringify({
+    version: 1,
+    mode: 'preflight',
+    units: [{ ecosystem: 'npm', file: 'package-lock.json', tools: ['osv-scanner', 'npm'], available: ['npm'], covered: true }],
+    allCovered: true,
+    suggestions: [],
+  })}\n`);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('the CLI exits 1 on internal errors with one stderr line', () => withSandbox((dir) => {
+  const { root } = npmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  const scan = (extra) => runCli(['scan', '--repo-root', root, ...extra], { env, cwd: dir });
+
+  const badBase = scan(['--base', 'no-such-ref', '--output', ARTIFACT]);
+  assert.equal(badBase.status, 1);
+  assertOneErrorLine(badBase, /base/);
+
+  const badOutput = scan(['--base', 'HEAD', '--output', '.apex/work/tasks/2026-12-01-demo/review-report.md']);
+  assert.equal(badOutput.status, 1);
+  assertOneErrorLine(badOutput, /work path/);
+  assert.deepEqual(toolLog(dir), [], 'the output path is checked before any tool runs');
+
+  const notGit = runCli(['preflight', '--repo-root', dir], { env, cwd: dir });
+  assert.equal(notGit.status, 1);
+  assertOneErrorLine(notGit, /git/);
+
+  put(root, '.apex', 'not a directory\n');
+  const unwritable = scan(['--base', 'HEAD', '--output', ARTIFACT]);
+  assert.equal(unwritable.status, 1);
+  assertOneErrorLine(unwritable, /work path/);
+}));
+
+test('the CLI exits 2 on usage errors with one stderr line', () => withSandbox((dir) => {
+  const { root } = npmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  for (const args of [
+    [],
+    ['audit', '--repo-root', root],
+    ['scan', 'extra', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT],
+    ['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT, '--bogus'],
+    ['scan', '--repo-root', root, '--output', ARTIFACT],
+    ['scan', '--repo-root', root, '--base', 'HEAD'],
+    ['scan', '--base', 'HEAD', '--output', ARTIFACT],
+    ['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT, '--timeout-ms', 'soon'],
+    ['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT, '--timeout-ms', '-5'],
+    ['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT, '--timeout-ms', '99999999999'],
+    ['preflight', '--repo-root', root, '--base', 'HEAD'],
+  ]) {
+    const result = runCli(args, { env, cwd: dir });
+    assert.equal(result.status, 2, `exit 2 for ${JSON.stringify(args)}`);
+    assertOneErrorLine(result, /./);
+  }
+  assert.deepEqual(toolLog(dir), []);
+}));
