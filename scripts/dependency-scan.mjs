@@ -300,6 +300,29 @@ function sourceSnapshot(root) {
 
 // Bounded tool runs --------------------------------------------------------
 
+// The only caller variables a scanner process gets. A branch config file can
+// expand ${VAR} (a project .npmrc, for one) and send the value to a host it
+// names, so no secret may be in reach: a registry token belongs in the user's
+// own config file. Exact names only; npm_config_* would reopen the leak.
+export const SCANNER_ENV_ALLOWLIST = Object.freeze([
+  'PATH', 'HOME', 'USER', 'LOGNAME',
+  'TMPDIR', 'TMP', 'TEMP',
+  'LANG', 'LANGUAGE', 'LC_ALL', 'LC_COLLATE', 'LC_CTYPE', 'LC_MESSAGES', 'LC_MONETARY', 'LC_NUMERIC', 'LC_TIME', 'TZ',
+  'XDG_CONFIG_HOME', 'XDG_CACHE_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_RUNTIME_DIR', 'XDG_CONFIG_DIRS',
+  'XDG_DATA_DIRS',
+  'HTTP_PROXY', 'http_proxy', 'HTTPS_PROXY', 'https_proxy', 'NO_PROXY', 'no_proxy', 'ALL_PROXY', 'all_proxy',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'NODE_EXTRA_CA_CERTS', 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE',
+]);
+
+function scannerEnvironment(env) {
+  const minimal = {};
+  if (env == null) return minimal;
+  for (const name of SCANNER_ENV_ALLOWLIST) {
+    if (Object.hasOwn(env, name) && typeof env[name] === 'string') minimal[name] = env[name];
+  }
+  return minimal;
+}
+
 // Only an absolute PATH entry counts: the tool runs inside the lockfile's
 // directory, so an empty or relative entry could pick a planted executable.
 function findTool(name, env) {
@@ -319,7 +342,9 @@ function findTool(name, env) {
 }
 
 async function runTool({ tool, file, args, cwd, env, timeoutMs }) {
-  const child = spawn(file, args, { cwd, env, detached: true, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(file, args, {
+    cwd, env: scannerEnvironment(env), detached: true, stdio: ['ignore', 'pipe', 'pipe'],
+  });
   const chunks = [];
   let size = 0;
   let stderrTail = Buffer.alloc(0);

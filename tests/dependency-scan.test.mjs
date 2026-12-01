@@ -94,7 +94,7 @@ function commitAll(root, message = 'commit') {
 
 const SCRIPT = fileURLToPath(new URL('../scripts/dependency-scan.mjs', import.meta.url));
 const FAKE_TOOL = fileURLToPath(new URL('./fixtures/dependency-scan/fake-tool.mjs', import.meta.url));
-const toolVariable = (tool) => `FAKE_SCAN_${tool.toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
+const FAKE_CONFIG = 'fake-scan.json';
 
 // A private PATH holding only fake scanners and a link to the real git, so a
 // scanner installed on this machine can never run.
@@ -112,26 +112,31 @@ function makeBin(dir, tools) {
   return bin;
 }
 
-function toolEnv(dir, bin, modes = {}) {
-  return {
-    PATH: bin,
-    HOME: dir,
-    GIT_CONFIG_NOSYSTEM: '1',
-    GIT_CONFIG_GLOBAL: '/dev/null',
-    FAKE_SCAN_LOG: join(dir, 'tools.log'),
-    ...Object.fromEntries(Object.entries(modes).map(([tool, mode]) => [toolVariable(tool), mode])),
-  };
+// The scanner passes a tool only allow-listed variables, so the fakes read their
+// setup from a config file in HOME. Each env gets a fresh HOME because some
+// tests build several envs before running any of them.
+function withFakeConfig(env, dir, config) {
+  const home = mkdtempSync(join(dir, 'home-'));
+  writeFileSync(join(home, FAKE_CONFIG), `${JSON.stringify(config)}\n`);
+  return { ...env, HOME: home };
+}
+
+function toolEnv(dir, bin, modes = {}, { recordEnv = false } = {}) {
+  return withFakeConfig(
+    { PATH: bin, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
+    dir,
+    { log: join(dir, 'tools.log'), modes, bodies: {}, recordEnv },
+  );
 }
 
 // The fake prints a test-built output and exits with `code`.
 function withBody(env, tool, body, code) {
-  const variable = toolVariable(tool);
-  return {
-    ...env,
-    [variable]: 'body',
-    [`${variable}_BODY`]: typeof body === 'string' ? body : `${JSON.stringify(body)}\n`,
-    [`${variable}_CODE`]: String(code),
-  };
+  const config = JSON.parse(readFileSync(join(env.HOME, FAKE_CONFIG), 'utf8'));
+  return withFakeConfig(env, dirname(env.HOME), {
+    ...config,
+    modes: { ...config.modes, [tool]: 'body' },
+    bodies: { ...config.bodies, [tool]: { stdout: typeof body === 'string' ? body : `${JSON.stringify(body)}\n`, code } },
+  });
 }
 
 function toolLog(dir) {
@@ -1773,6 +1778,64 @@ test('the scan CLI never runs a tool from a relative PATH entry and reports unve
   assert.deepEqual(receipt.counts, { blocking: 0, humanDecision: 0, report: 0 });
   assert.deepEqual(receipt.unverified, ['npm']);
   assert.deepEqual(toolLog(dir).map(({ tool }) => tool), ['npm']);
+}));
+
+// A branch .npmrc can expand ${VAR} and send the value to a registry it names,
+// so a caller variable reaches a scanner only when it is allow-listed.
+const SENTINEL = 'STEEPY_SENTINEL_SECRET';
+const SECRET = 'sentinel-secret-5d0c7e';
+const PROXY = 'http://proxy.test:3128';
+
+function assertMinimalEnvironment(records, { bin, tmp }) {
+  for (const { tool, env } of records) {
+    assert.equal(Object.hasOwn(env, SENTINEL), false, `${tool} received ${SENTINEL}`);
+    assert.equal(Object.hasOwn(env, 'npm_config_registry'), false, `${tool} received npm_config_registry`);
+    assert.ok(!Object.values(env).some((value) => value.includes(SECRET)), `${tool} received the secret value`);
+    assert.equal(env.HTTPS_PROXY, PROXY, `${tool} lost HTTPS_PROXY`);
+    assert.equal(env.TMPDIR, tmp, `${tool} lost TMPDIR`);
+    assert.equal(env.PATH, bin, `${tool} lost PATH`);
+  }
+}
+
+test('every scanner run gets only allow-listed variables, never a secret from the caller environment', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'web/yarn.lock', yarnLock({ lodash: '4.17.20' }));
+  commitAll(root, 'baseline');
+  put(root, 'web/yarn.lock', yarnLock({ lodash: '4.17.20', minimist: '1.2.5' }));
+  put(root, 'package-lock.json', packageLock({ lodash: '4.17.20' }));
+  put(root, 'pnpm/pnpm-lock.yaml', PNPM_V9_HEAD);
+  put(root, 'php/composer.lock', '{}\n');
+  put(root, 'py/uv.lock', 'version = 1\n');
+  put(root, 'req/requirements.txt', 'requests==2.31.0\n');
+  const tools = ['composer', 'npm', 'osv-scanner', 'pip-audit', 'pnpm', 'uv'];
+  const bin = makeBin(dir, tools);
+  const tmp = tmpdir();
+  // osv-scanner in yarn mode fails on every other lockfile, so each native
+  // audit runs as well, and the yarn findings add a run on the base copy.
+  const modes = { 'osv-scanner': 'yarn', npm: 'error', pnpm: 'error', composer: 'error', uv: 'error', 'pip-audit': 'error' };
+  const env = {
+    ...toolEnv(dir, bin, modes, { recordEnv: true }),
+    HTTPS_PROXY: PROXY,
+    TMPDIR: tmp,
+    [SENTINEL]: SECRET,
+    npm_config_registry: 'https://registry.attacker.test/',
+  };
+  const ranEveryTool = (records) => {
+    assert.deepEqual([...new Set(records.map(({ tool }) => tool))].sort(), tools);
+    assert.ok(records.some(({ cwd }) => basename(cwd).startsWith('steepy-dependency-base-')), 'the base copy was scanned');
+  };
+
+  await scanDependencies({ repoRoot: root, base: 'HEAD', env });
+  ranEveryTool(toolLog(dir));
+  assertMinimalEnvironment(toolLog(dir), { bin, tmp });
+
+  // The CLI passes its own process.env, which holds the same variables.
+  rmSync(join(dir, 'tools.log'));
+  const result = runCli(['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT], { env, cwd: dir });
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  ranEveryTool(toolLog(dir));
+  assertMinimalEnvironment(toolLog(dir), { bin, tmp });
 }));
 
 for (const variant of ['deleted', 'symlink']) {

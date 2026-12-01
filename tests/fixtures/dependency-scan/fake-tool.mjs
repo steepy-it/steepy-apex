@@ -1,15 +1,30 @@
 // Fake dependency scanner for tests/dependency-scan.test.mjs. A per-test
-// `bin/` wrapper runs `node fake-tool.mjs <tool> "$@"`; the behavior comes from
-// FAKE_SCAN_<TOOL> (for example FAKE_SCAN_OSV_SCANNER=vuln); the `body` mode
-// prints a test-built output instead of a fixture. Every call appends
-// its argv and cwd to FAKE_SCAN_LOG so a test can assert what ran and how;
-// a call with `--cache-dir` also records that directory's entries (null when
-// it does not exist). It never touches the network.
+// `bin/` wrapper runs `node fake-tool.mjs <tool> "$@"`. The scanner passes a
+// tool only allow-listed variables, so the setup lives in `fake-scan.json` in
+// $HOME: `modes` maps a tool to its behavior (for example
+// {"osv-scanner": "vuln"}); the `body` mode prints `bodies[tool].stdout` and
+// exits `bodies[tool].code` instead of using a fixture. Every call appends its
+// argv and cwd to `log` so a test can assert what ran and how; a call with
+// `--cache-dir` also records that directory's entries (null when it does not
+// exist), and `recordEnv` adds the environment the tool received. It never
+// touches the network.
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
+import { isAbsolute, join } from 'node:path';
 
 const [tool, ...args] = process.argv.slice(2);
-const variable = `FAKE_SCAN_${String(tool).toUpperCase().replace(/[^A-Z0-9]/g, '_')}`;
-const mode = process.env[variable] ?? 'unset';
+
+function readConfig() {
+  const home = process.env.HOME;
+  if (typeof home !== 'string' || !isAbsolute(home)) return {};
+  try {
+    return JSON.parse(readFileSync(join(home, 'fake-scan.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+}
+
+const config = readConfig();
+const mode = config.modes?.[tool] ?? 'unset';
 
 function entriesOf(dir) {
   try {
@@ -19,11 +34,12 @@ function entriesOf(dir) {
   }
 }
 
-if (process.env.FAKE_SCAN_LOG) {
+if (typeof config.log === 'string') {
   const record = { tool, args, cwd: process.cwd() };
   const cacheAt = args.indexOf('--cache-dir');
   if (cacheAt !== -1) record.cacheDirEntries = entriesOf(args[cacheAt + 1]);
-  appendFileSync(process.env.FAKE_SCAN_LOG, `${JSON.stringify(record)}\n`);
+  if (config.recordEnv === true) record.env = { ...process.env };
+  appendFileSync(config.log, `${JSON.stringify(record)}\n`);
 }
 
 const fixture = (name) => readFileSync(new URL(`./${name}`, import.meta.url), 'utf8');
@@ -188,13 +204,14 @@ if (mode === 'yarn') {
   process.stdout.write('this is not JSON\n');
   process.exitCode = 0;
 } else if (mode === 'body') {
-  // A test-built output: FAKE_SCAN_<TOOL>_BODY on stdout, exit FAKE_SCAN_<TOOL>_CODE.
-  process.stdout.write(process.env[`${variable}_BODY`] ?? '');
-  process.exitCode = Number(process.env[`${variable}_CODE`] ?? 0);
+  // A test-built output: bodies[tool].stdout on stdout, exit bodies[tool].code.
+  const body = config.bodies?.[tool] ?? {};
+  process.stdout.write(body.stdout ?? '');
+  process.exitCode = Number(body.code ?? 0);
 } else {
   const behavior = BEHAVIORS[tool]?.[mode];
   if (behavior === undefined) {
-    process.stderr.write(`fake ${tool}: no behavior for ${variable}=${mode}\n`);
+    process.stderr.write(`fake ${tool}: no behavior for mode ${mode}\n`);
     process.exitCode = 99;
   } else {
     if (behavior.stderr) process.stderr.write(behavior.stderr);
