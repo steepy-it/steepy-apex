@@ -43,6 +43,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { beginReview, checkReview, setReviewReference, captureRetainedApproval, verifyImplementReviews } from '../../scripts/reviewer-response.mjs';
 import { reviewPhaseContext } from '../../scripts/autopilot-context.mjs';
 import { beginTask, recordTaskResult, inspectTaskResult, projectTaskResults, parseTaskResultProjection } from '../../scripts/task-results.mjs';
+import { dependencyFilesDigest, writeDependencyScanArtifact } from '../../scripts/dependency-scan.mjs';
+import { observeSource } from '../../scripts/source-observation.mjs';
 import { dirname, join } from 'node:path';
 
 const prompt = process.argv[2] ?? '';
@@ -383,6 +385,20 @@ function approveTask(manifest, dir, task, iteration = 1) {
   if (!checkReview(process.cwd(), state, reviewEnvelope(config)).accepted) throw new Error('synthetic task gate rejected');
   return state;
 }
+// Scans the current source with no dependency units, then approves the security review over that scan.
+function approveSecurity(manifest, dir) {
+  const scan = `${dir}/dependency-scan.md`;
+  writeDependencyScanArtifact(process.cwd(), scan, { version: 1, base: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
+    head: 'working tree', sourceSnapshot: observeSource(process.cwd()).digest, dependencyFilesDigest: dependencyFilesDigest(process.cwd()),
+    dependencyChanged: false, units: [], findings: [] });
+  const config = { runId: manifest.runId, attempt: manifest.attempt, iteration: 1, task: 'security',
+    report: `${dir}/security-review.md`, issues: `${dir}/security-review-issues.md`, scan };
+  const state = `${dir}/security-review-guard-attempt-${manifest.attempt}-iteration-1`;
+  beginReview(process.cwd(), state, config);
+  writeFileSync(config.report, '# Security review\n**Approved** — synthetic security reviewer evidence.\n\n## For the human\nNo dependency risk to act on.\n');
+  if (!checkReview(process.cwd(), state, reviewEnvelope(config)).accepted) throw new Error('synthetic security gate rejected');
+  return state;
+}
 function materializeReviewGates(manifest, specName) {
   if (process.env.FAKE_HARNESS_SKIP_REVIEW_GATE === '1') return;
   const dir = `.apex/work/tasks/${specName}`;
@@ -398,6 +414,7 @@ function materializeReviewGates(manifest, specName) {
   let config = { ...reviewConfig(manifest, dir, 'final'), plan, index: indexPath };
   let state = reviewState(dir, config);
   writeFileSync(indexPath, index);
+  setReviewReference(process.cwd(), { indexPath, state: approveSecurity(manifest, dir) });
   setReviewReference(process.cwd(), { indexPath, state });
   beginReview(process.cwd(), state, config);
   if (process.env.FAKE_HARNESS_FINAL_ISSUES === '1') {
@@ -429,6 +446,8 @@ function materializeReviewGates(manifest, specName) {
   if (!checkReview(process.cwd(), state, reviewEnvelope(config)).accepted) throw new Error('synthetic final gate rejected');
   const mutation = process.env.FAKE_HARNESS_GATE_MUTATION;
   if (mutation === 'drop-task') writeFileSync(indexPath, index.replace(/^Reviewer gate Task 1:.*\n/m, ''));
+  if (mutation === 'drop-security') writeFileSync(indexPath, index.replace(/^Reviewer gate security:.*\n/m, ''));
+  if (mutation === 'stale-dependencies') writeFileSync('package.json', '{ "dependencies": { "left-pad": "1.3.0" } }\n');
   if (mutation === 'change-handoff') writeFileSync(indexPath, index.replace(/tdd:red-green/, 'changed-signal'));
   if (mutation === 'change-code') writeFileSync('unapproved.js', 'changed after final review\n');
   if (mutation === 'corrupt-receipt') {

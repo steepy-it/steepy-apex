@@ -3475,6 +3475,24 @@ if (process.argv[2] === '--version') {
     });
   }
 
+  for (const [mutation, reason] of [
+    ['drop-security', 'missing security reviewer gate'],
+    ['stale-dependencies', 'dependency files changed after the security review; rerun the dependency scan and the security review'],
+  ]) {
+    it(`conductor halts on ${mutation} with the exact security gate reason`, async () => {
+      const run = makeRun();
+      try {
+        const result = await drive(run, { FAKE_HARNESS_GATE_MUTATION: mutation });
+        assert.equal(result.code, 1);
+        const halted = statusOf(run).trimEnd().split('\n').at(-1);
+        assert.match(halted, / — CONDUCTOR — HALTED — /);
+        assert.ok(halted.endsWith(`: reviewer evidence rejected: ${reason}`), halted);
+        assert.doesNotMatch(statusOf(run), /PHASE_ACCEPTED[^\n]*phase=implement/);
+        assert.doesNotMatch(statusOf(run), /SPAWNED[^\n]*phase=review/);
+      } finally { rmSync(run.dir, { recursive: true, force: true }); }
+    });
+  }
+
 
   it('reuses final approval after interruption before DONE, and again before a resumed review phase', async () => {
     const run = makeRun();
