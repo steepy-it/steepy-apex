@@ -659,7 +659,7 @@ for (const [label, { text, changes }] of Object.entries(PNPM_BASES)) {
     assert.deepEqual(report.units, [verified('pnpm', 'pnpm-lock.yaml', 'pnpm')]);
     assert.deepEqual(toolLog(dir).map(({ tool, args, cwd }) => [tool, args, cwd]), [
       ['osv-scanner', [...OSV_ARGS, 'pnpm-lock.yaml'], realpathSync(root)],
-      ['pnpm', ['audit', '--json', '--ignore-pnpmfile'], realpathSync(root)],
+      ['pnpm', ['audit', '--json', '--ignore-pnpmfile', '--pm-on-fail=ignore'], realpathSync(root)],
     ]);
     assert.deepEqual(
       report.findings.map(({ package: name, change, category }) => [name, change, category]),

@@ -525,7 +525,9 @@ function parsePnpmAudit(json) {
 }
 
 // `--no-call-analysis=all` because call analysis can run build scripts;
-// `--ignore-pnpmfile` stops `.pnpmfile.cjs` hooks from running. `exits` are
+// `--ignore-pnpmfile` stops `.pnpmfile.cjs` hooks from running;
+// `--pm-on-fail=ignore` stops pnpm from downloading and running the version
+// the branch's `packageManager` field names. `exits` are
 // the codes whose output is read; `errorExits` are those that can also mean
 // the tool failed.
 const TOOL_ADAPTERS = Object.freeze({
@@ -539,7 +541,7 @@ const TOOL_ADAPTERS = Object.freeze({
     args: () => ['audit', '--json'], exits: Object.freeze([0, 1]), errorExits: Object.freeze([1]), parse: parseNpmAudit,
   }),
   pnpm: Object.freeze({
-    args: () => ['audit', '--json', '--ignore-pnpmfile'],
+    args: () => ['audit', '--json', '--ignore-pnpmfile', '--pm-on-fail=ignore'],
     exits: Object.freeze([0, 1]),
     errorExits: Object.freeze([1]),
     parse: parsePnpmAudit,
