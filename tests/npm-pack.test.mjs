@@ -86,7 +86,7 @@ test('npm tarball includes the dsh cordis bundle patch manifest', () => {
   assertPacked(['cordis.patch.yml']);
 });
 
-test('npm tarball includes all ten SKILL.md files', () => {
+test('npm tarball includes all eleven SKILL.md files', () => {
   const skillNames = [
     'inception',
     'init',
@@ -98,8 +98,9 @@ test('npm tarball includes all ten SKILL.md files', () => {
     'implement',
     'review',
     'loop-engineer',
+    'security',
   ];
-  assertPacked(skillNames.map((name) => `skills/${name}/SKILL.md`), 'ten SKILL.md files');
+  assertPacked(skillNames.map((name) => `skills/${name}/SKILL.md`), 'eleven SKILL.md files');
   assertPacked(skillNames.flatMap((name) => stepFiles(name).map((file) => `skills/${name}/${file}`)),
     'step files named by each SKILL.md step map');
 });

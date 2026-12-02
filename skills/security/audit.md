@@ -1,0 +1,42 @@
+# security — Steps 5–6: library scan and areas
+
+### Step 5 — Library scan
+
+Run the dependency scan, adding `--path <path>` in path mode:
+
+```bash
+node <engine-root>/scripts/dependency-scan.mjs project --repo-root . --output .apex/work/security/<run>/dependency-scan.md
+```
+
+- Exit 1 or 2 stops the run: report the one stderr line.
+- Exit 0 prints one JSON receipt line. Keep only the receipt: it carries every advisory row and
+  every not-verified unit with its install hint. Never read `dependency-scan.md` into context.
+- Ask nothing about not-verified units, and never install a tool.
+
+### Step 6 — Areas, one at a time
+
+For each area with tracked files, in the order confirmed in Step 3, set the placeholders:
+
+| Placeholder | Value |
+|---|---|
+| `[AREA]` | the area name |
+| `[AREA_SCOPE]` | the exact listing command. A surface: `git ls-files -- <path>`, minus the files of any nested surface path. `_outside`: `git ls-files`, minus every surface path. `_path`: `git --literal-pathspecs ls-files -- <path>` |
+| `[STANDARD_PATHS]` | the area's routed standard, or `none` |
+| `[SECURITY_RULES]` | `.apex/security.md` when present, else `none` |
+| `[CANDIDATES_FILE]` | `.apex/work/security/<run>/area-<area>-candidates.md` |
+| `[VERIFIED_FILE]` | `.apex/work/security/<run>/area-<area>-verified.md` |
+
+Then, for that area:
+
+1. Dispatch the researcher with `area-researcher-prompt.md` at `model: most-capable`.
+2. Validate its return: exactly the four fields, `artifact` equal to `[CANDIDATES_FILE]`,
+   `changed-paths: none`, and the file exists. Anything else counts as BLOCKED ("malformed
+   return").
+3. BLOCKED: record the area as blocked and go to the next area.
+4. `signals: candidates:0`: dispatch no verifier; the area is "no candidates".
+5. Otherwise dispatch the verifier with `area-verifier-prompt.md` at `model: most-capable`, and
+   validate its return the same way against `[VERIFIED_FILE]`. A BLOCKED verifier marks the area
+   blocked.
+6. Only then move to the next area.
+
+Never pass one area's files to another area's subagent.

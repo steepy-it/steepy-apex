@@ -5,7 +5,7 @@
 // and runnable anywhere: engine scripts resolve through the literal skill-relative
 // path a harness would compute (`skills/<name>/../../scripts/<x>.mjs`, unnormalized),
 // nothing depends on `CLAUDE_*` env or `~/.claude`/`$HOME` (criterion 9's scripted
-// half), and all ten SKILL.md are open-subset discoverable with the canonical
+// half), and all eleven SKILL.md are open-subset discoverable with the canonical
 // Engine-root block. The live halves (real harness install, discovery listing, chain
 // drive) land in RELEASE.md's evidence matrix (T11), human-executed.
 //
@@ -40,7 +40,7 @@ const root = join(here, '..');
 const skillsDir = join(root, 'skills');
 const goodHubDir = join(root, 'tests', 'fixtures', 'good-hub');
 
-// The ten skills a harness discovers and chains (brief's enumeration order).
+// The eleven skills a harness discovers and chains (brief's enumeration order).
 const SKILL_NAMES = [
   'inception',
   'init',
@@ -52,10 +52,11 @@ const SKILL_NAMES = [
   'implement',
   'review',
   'loop-engineer',
+  'security',
 ];
 
 // The canonical Engine-root block sentence, pinned verbatim from skills/check/SKILL.md
-// (identical, single-line, across all ten — verified below by test, not assumed here).
+// (identical, single-line, across all eleven — verified below by test, not assumed here).
 const ENGINE_ROOT_CANONICAL = 'scripts live two levels up, at `<engine-root>/scripts/`.';
 
 // Builds the literal `skills/<name>/../../scripts/<file>` string a harness would
@@ -182,16 +183,16 @@ test('new-surface scaffolds into the fixture through the literal skill-relative 
   }
 });
 
-// --- Case 2: ten-skill open-subset discovery parse -------------------------------
+// --- Case 2: eleven-skill open-subset discovery parse -------------------------------
 
-test('all ten skills/<name>/SKILL.md declare open-subset name + description frontmatter and carry the canonical Engine-root block', () => {
+test('all eleven skills/<name>/SKILL.md declare open-subset name + description frontmatter and carry the canonical Engine-root block', () => {
   assert.deepEqual(
     [...SKILL_NAMES].sort(),
     readdirSync(skillsDir, { withFileTypes: true })
       .filter((e) => e.isDirectory())
       .map((e) => e.name)
       .sort(),
-    'SKILL_NAMES must track skills/* exactly (a tenth skill or a removed one must fail this suite)'
+    'SKILL_NAMES must track skills/* exactly (a twelfth skill or a removed one must fail this suite)'
   );
 
   const offenders = [];
@@ -222,9 +223,9 @@ test('all ten skills/<name>/SKILL.md declare open-subset name + description fron
   );
 });
 
-// --- Case 3: engine-root resolution invariant for all ten skills -----------------
+// --- Case 3: engine-root resolution invariant for all eleven skills -----------------
 
-test('engine-root resolution invariant: skills/<name>/../../scripts/validate-hub.mjs resolves to an existing file for all ten skills', () => {
+test('engine-root resolution invariant: skills/<name>/../../scripts/validate-hub.mjs resolves to an existing file for all eleven skills', () => {
   const offenders = [];
   for (const name of SKILL_NAMES) {
     const resolved = join(skillsDir, name, '..', '..', 'scripts', 'validate-hub.mjs');
