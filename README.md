@@ -104,6 +104,7 @@ redacted by default (`log-mode: safe`). These skills reach services outside your
 |---|---|---|
 | `/steepy-apex:brainstorm` in autopilot drive | The harness named in the run contract: Claude Code, Codex, or OpenCode | Phase prompts and repository content go to that harness's model provider, for example OpenAI through Codex. |
 | `/steepy-apex:check` | Public model pages from OpenAI and Anthropic, plus `opencode models` when OpenCode is installed | Requests for the current model list, used to verify the model table. No project data is sent. |
+| `/steepy-apex:implement` at Gear 3 | osv.dev or the package registry, through the dependency scanners installed on your machine | Package names and versions from each lockfile the branch changes, only when it changes one. Your source code is not sent. |
 | `/steepy-apex:review` | GitHub, through Git and the `gh` CLI | Your branch and a pull request to `main`, only after you confirm. |
 | `/steepy-apex:inception` | Official project documentation and package registries, reached through your harness and the approved tools; Git hosting only after your authorization | Research queries and installs. Pushes or repository creation only after you authorize each one. |
 

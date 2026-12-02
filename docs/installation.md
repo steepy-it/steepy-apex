@@ -19,7 +19,7 @@ Gear-3 `implement` looks up known CVEs for the dependencies a branch adds or upd
 
 Privacy: the scanners run online, so package names and versions go to osv.dev or to the package registry. Your source code does not.
 
-The scanners run with a minimal environment (`PATH`, `HOME`, locale, temp-dir, proxy and certificate variables), so a registry token they need must come from your own `~/.npmrc` or the tool's user-level config, not from an environment variable.
+The scanners run with a minimal environment (`PATH`, `HOME`, locale, temp-dir, proxy and certificate variables), so a registry token they need must come from your own `~/.npmrc` or the tool's user-level config, not from an environment variable. Proxy variables are passed on, and a project's `.npmrc` can read them: if your proxy URL carries a user name and password, a branch you do not trust can send them to a host it names.
 
 ## Install by harness
 
