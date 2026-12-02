@@ -32,12 +32,13 @@ a branch.
 5. If your harness has no task/subagent tool, run each researcher and verifier prompt inline as a
    dedicated pass, one area at a time, with the same inputs and output file; record it under
    Degradations and say so in the chat summary.
-6. Work-input boundary: read and write only inside the run directory this invocation created.
-   Never list `.apex/work/security/`, never open an earlier run, never read other `.apex/work/**`
-   artifacts.
+6. Work-input boundary: read and write only inside the run directory this invocation created,
+   apart from Step 4's `.apex/work/.gitignore` check and write and its run-path probe. Never list
+   `.apex/work/security/`, never open an earlier run, never read other `.apex/work/**` artifacts.
 7. Only tracked files are audited (`git ls-files`).
 8. Subagents return a four-field status; findings stay in their files. Read area files only in
-   Step 7.
+   Step 7. Run state lives only in the conversation: if a compaction drops the run directory path,
+   ask the user for it and never list or guess it; Step 7 says how to rebuild the rest.
 
 ## Procedure
 

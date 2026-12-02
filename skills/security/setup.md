@@ -10,7 +10,8 @@ If `.apex/_INDEX.md` is absent, tell the user the hub does not exist yet: run th
 An area is one part of the project that one researcher audits.
 
 1. Read the routing table in `.apex/_INDEX.md`. Each row gives a surface and its routed standard:
-   the link in the row's Min docs column.
+   the link in the row's Min docs column. Links are relative to `.apex/`, so use the repo-relative
+   path: `standards/x.md` becomes `.apex/standards/x.md`.
 2. Read each surface's path from root `AGENTS.md` → `## Confirmed surfaces`, where each line reads
    `` - `<name>` (`<path>`) — `<agent>` ``. A routed surface with no path there is "path unknown":
    it gets no area, and its files fall into `_outside`.
@@ -22,10 +23,13 @@ An area is one part of the project that one researcher audits.
 
 With a `path` argument:
 
-1. Strip a leading `./` and a trailing `/`.
-2. Stop with an error if the path is absolute, has a `..` segment, or
-   `git --literal-pathspecs ls-files -z -- <path>` lists nothing.
-3. Otherwise the only area is `_path`, over those files. Its standard is the routed standard of
+1. Strip a leading `./` and one trailing `/`.
+2. Stop with an error if the path is then empty or `.`, is absolute, has an empty, `.` or `..`
+   segment (such as `a//b` or `a/./b`), or holds a control character. The dependency scan rejects
+   the same paths.
+3. In every command, pass the path as one quoted shell argument.
+4. Stop with an error if `git --literal-pathspecs ls-files -z -- <path>` lists nothing.
+5. Otherwise the only area is `_path`, over those files. Its standard is the routed standard of
    the surface whose path contains the given path, if any; otherwise `none`.
 
 ### Step 3 — Confirmation

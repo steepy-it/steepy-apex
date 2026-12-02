@@ -2,7 +2,8 @@
 
 ### Step 5 — Library scan
 
-Run the dependency scan, adding `--path <path>` in path mode:
+Run the dependency scan, adding `--path <path>` in path mode, with the path as one quoted shell
+argument:
 
 ```bash
 node <engine-root>/scripts/dependency-scan.mjs project --repo-root . --output .apex/work/security/<run>/dependency-scan.md
@@ -13,14 +14,14 @@ node <engine-root>/scripts/dependency-scan.mjs project --repo-root . --output .a
   every not-verified unit with its install hint. Never read `dependency-scan.md` into context.
 - Ask nothing about not-verified units, and never install a tool.
 
-### Step 6 — Areas, one at a time
+### Step 6 — Per area, in the confirmed order
 
 For each area with tracked files, in the order confirmed in Step 3, set the placeholders:
 
 | Placeholder | Value |
 |---|---|
 | `[AREA]` | the area name |
-| `[AREA_SCOPE]` | the exact listing command. A surface: `git ls-files -- <path>`, minus the files of any nested surface path. `_outside`: `git ls-files`, minus every surface path. `_path`: `git --literal-pathspecs ls-files -- <path>` |
+| `[AREA_SCOPE]` | the exact listing command. A surface: `git ls-files -- <path>`, minus the files of any nested surface path. `_outside`: `git ls-files`, minus every surface path. `_path`: `git --literal-pathspecs ls-files -- <path>`, with the path as one quoted shell argument |
 | `[STANDARD_PATHS]` | the area's routed standard, or `none` |
 | `[SECURITY_RULES]` | `.apex/security.md` when present, else `none` |
 | `[CANDIDATES_FILE]` | `.apex/work/security/<run>/area-<area>-candidates.md` |
@@ -29,8 +30,9 @@ For each area with tracked files, in the order confirmed in Step 3, set the plac
 Then, for that area:
 
 1. Dispatch the researcher with `area-researcher-prompt.md` at `model: most-capable`.
-2. Validate its return: exactly the four fields, `artifact` equal to `[CANDIDATES_FILE]`,
-   `changed-paths: none`, and the file exists. Anything else counts as BLOCKED ("malformed
+2. Validate its return: exactly the four fields, `status: DONE`, `artifact` equal to
+   `[CANDIDATES_FILE]`, `changed-paths: none`, and the file exists. `DONE` is the only success
+   status: any other status counts as BLOCKED, and so does any other mismatch ("malformed
    return").
 3. BLOCKED: record the area as blocked and go to the next area.
 4. `signals: candidates:0`: dispatch no verifier; the area is "no candidates".

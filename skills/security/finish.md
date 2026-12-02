@@ -2,6 +2,21 @@
 
 ### Step 7 — Report
 
+A compaction can drop the run state this step needs. Rebuild only what is no longer in view, and
+never guess:
+
+- The run directory path: ask the user for it. Never list `.apex/work/security/`.
+- The library receipt: run the Step 5 command in `audit.md` again with the same arguments. It
+  rewrites `dependency-scan.md` in this run directory and prints the receipt again. Still never
+  read `dependency-scan.md`.
+- The branch, commit or scope: run the Step 4 commands in `setup.md` again, and take the scope
+  from the invocation's argument.
+- The areas and their outcomes: redo Step 2 in `setup.md` without writing anything. For each area,
+  check only its exact paths `area-<area>-verified.md` and `area-<area>-candidates.md` in the run
+  directory; never list it. A verified file means verified. Only a candidates file means blocked or
+  no candidates, as its Coverage section says. With neither file, or an outcome still unclear,
+  write "not confirmed" as the area's status in Coverage.
+
 Read each area's verified file. For a blocked or no-candidates area, read only the Coverage section
 of its candidates file, when it exists.
 
@@ -42,5 +57,7 @@ with "and the library advisories" when `## Libraries` has rows:
 - Otherwise write: run the `brainstorm` skill with: fix <IDs> from <report path>.
 - Never invent syntax.
 
-With no `F` IDs but library rows, the line reads `fix the library advisories from <report path>`.
+With no `F` IDs but library rows, the native invocation, or "run the `brainstorm` skill with:",
+still comes first, followed by `fix the library advisories from <report path>`. For example: run
+the `brainstorm` skill with: fix the library advisories from <report path>.
 With nothing to fix, say so and emit no ready line; `## Next step` then holds `- none`.
