@@ -5,12 +5,14 @@
 A compaction can drop the run state this step needs. Rebuild only what is no longer in view, and
 never guess:
 
-- The run directory path: ask the user for it. Never list `.apex/work/security/`.
+- The run directory path: ask the user for it; Step 4 in `setup.md` showed it to them. Never list
+  `.apex/work/security/`.
 - The library receipt: run the Step 5 command in `audit.md` again with the same arguments. It
   rewrites `dependency-scan.md` in this run directory and prints the receipt again. Still never
   read `dependency-scan.md`.
-- The branch, commit or scope: run the Step 4 commands in `setup.md` again, and take the scope
-  from the invocation's argument.
+- The branch, commit or scope: run only the branch and commit commands of Step 4 in `setup.md`
+  (items 2 and 7) again, never probe or create a run directory again, and take the scope from the
+  invocation's argument.
 - The areas and their outcomes: redo Step 2 in `setup.md` without writing anything. For each area,
   check only its exact paths `area-<area>-verified.md` and `area-<area>-candidates.md` in the run
   directory; never list it. A verified file means verified. Only a candidates file means blocked or

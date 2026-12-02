@@ -62,6 +62,7 @@ Ask once whether to proceed. On no, stop with no writes. Nothing is dispatched b
 4. Run name: `<YYYY-MM-DD>-<slug>`, with today's local date.
 5. Probe the exact path `.apex/work/security/<run>/`. If it exists, try `<run>-2`, `<run>-3`, and
    so on until one is absent. Never list the folder, never overwrite or reuse a run.
-6. Create the directory.
+6. Create the directory and tell the user its path, so they can give it back if a compaction drops
+   it.
 7. Record for the report: the branch, the commit (`git rev-parse --verify --quiet HEAD`, or `none`)
    and the scope (`whole project`, or the path).

@@ -41,4 +41,9 @@ Then, for that area:
    blocked.
 6. Only then move to the next area.
 
+If a compaction drops which areas are done, redo Step 2 in `setup.md` without writing anything, and
+check only whether each area with tracked files has its exact `[VERIFIED_FILE]`; never list the run
+directory. Resume with the researcher of the first area, in the confirmed order, that has none, and
+skip any later area that already has one; a new candidates file replaces the old one.
+
 Never pass one area's files to another area's subagent.

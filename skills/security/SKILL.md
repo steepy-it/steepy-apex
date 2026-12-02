@@ -38,7 +38,8 @@ a branch.
 7. Only tracked files are audited (`git ls-files`).
 8. Subagents return a four-field status; findings stay in their files. Read area files only in
    Step 7. Run state lives only in the conversation: if a compaction drops the run directory path,
-   ask the user for it and never list or guess it; Step 7 says how to rebuild the rest.
+   ask the user for it and never list or guess it. Step 6 says where to resume an unfinished audit;
+   Step 7 says how to rebuild the rest.
 
 ## Procedure
 
