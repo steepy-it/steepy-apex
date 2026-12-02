@@ -15,7 +15,7 @@ plugin directories.
 
 ## Dependency scanners (optional)
 
-Gear-3 `implement` looks up known CVEs for the dependencies a branch adds or updates. [osv-scanner](https://github.com/google/osv-scanner) covers every ecosystem and is tried first: `brew install osv-scanner`. When it is absent, the ecosystem's own tool is used: `npm` and `pnpm` (already installed with their runtimes), `composer` (`brew install composer`), `uv` (`brew install uv`) and `pip-audit` (`uv tool install pip-audit`). These commands were checked on 2026-12-01. steepy-apex never installs a scanner by itself; a lockfile no scanner can check is reported `not verified`.
+Gear-3 `implement` looks up known CVEs for the dependencies a branch adds or updates, and `security` does it for every lockfile in the project. [osv-scanner](https://github.com/google/osv-scanner) covers every ecosystem and is tried first: `brew install osv-scanner`. When it is absent, the ecosystem's own tool is used: `npm` and `pnpm` (already installed with their runtimes), `composer` (`brew install composer`), `uv` (`brew install uv`) and `pip-audit` (`uv tool install pip-audit`). These commands were checked on 2026-12-01. steepy-apex never installs a scanner by itself; a lockfile no scanner can check is reported `not verified`.
 
 Privacy: the scanners run online, so package names and versions go to osv.dev or to the package registry. Your source code does not.
 

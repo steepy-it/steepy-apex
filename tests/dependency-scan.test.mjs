@@ -27,7 +27,9 @@ import {
   parseDependencyScanArtifact,
   preflightDependencies,
   renderDependencyScan,
+  renderProjectDependencyScan,
   scanDependencies,
+  scanProject,
   writeDependencyScanArtifact,
 } from '../scripts/dependency-scan.mjs';
 import { observeSource } from '../scripts/source-observation.mjs';
@@ -1939,4 +1941,393 @@ test('the CLI exits 2 on usage errors with one stderr line', () => withSandbox((
     assertOneErrorLine(result, /./);
   }
   assert.deepEqual(toolLog(dir), []);
+}));
+
+// Project mode -----------------------------------------------------------------
+
+// Project findings are the branch findings without the base comparison.
+const withoutBase = ({ change, category, ...finding }) => finding;
+
+// A lockfile committed and left unchanged: branch mode has nothing to scan.
+function committedNpmRepo(dir) {
+  const root = makeRepo(dir);
+  put(root, 'package.json', '{"name":"fixture-app","version":"1.0.0"}\n');
+  put(root, 'package-lock.json', packageLock({ 'evil-pkg': '1.0.0', lodash: '4.17.20', minimist: '1.2.0' }));
+  commitAll(root, 'baseline');
+  return root;
+}
+
+test('project mode scans a committed, unchanged lockfile and its findings carry no change or category', () => withSandbox(async (dir) => {
+  const root = committedNpmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const report = await scanProject({ repoRoot: root, env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  assert.deepEqual(report, {
+    version: 1,
+    mode: 'project',
+    scope: 'whole project',
+    head: 'working tree',
+    sourceSnapshot: observeSource(root).digest,
+    dependencyFilesDigest: dependencyFilesDigest(root),
+    units: [verified('npm', 'package-lock.json', 'osv-scanner')],
+    findings: OSV_FINDINGS.map(withoutBase),
+  });
+  assert.ok(report.findings.every((finding) => !('change' in finding) && !('category' in finding)));
+  assert.deepEqual(toolLog(dir).map(({ tool, args, cwd }) => [tool, args, cwd]), [
+    ['osv-scanner', [...OSV_ARGS, 'package-lock.json'], realpathSync(root)],
+  ]);
+}));
+
+test('project mode never scans an untracked lockfile', () => withSandbox(async (dir) => {
+  const root = committedNpmRepo(dir);
+  put(root, 'web/package.json', '{"name":"web"}\n');
+  put(root, 'web/package-lock.json', packageLock({ lodash: '4.17.20' }));
+  put(root, 'ignored/package-lock.json', packageLock({ lodash: '4.17.20' }));
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanProject({ repoRoot: root, env: toolEnv(dir, bin, { 'osv-scanner': 'clean' }) });
+  assert.deepEqual(report.units, [verified('npm', 'package-lock.json', 'osv-scanner')]);
+  assert.deepEqual(report.findings, []);
+  assert.deepEqual(toolLog(dir).map(({ args }) => args.at(-1)), ['package-lock.json']);
+}));
+
+// The digest a project scan records covers the tracked files in its scope.
+const scopedDigest = (root, files) => sha256(files.map((file) => (
+  `${file}\0${sha256(readFileSync(join(root, file)))}\n`
+)).join(''));
+
+test('a project path keeps only the dependency files under it, and a lone manifest needs a lockfile', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package-lock.json', packageLock({}));
+  put(root, 'web/package-lock.json', packageLock({}));
+  put(root, 'web/docs/package.json', '{"name":"docs"}\n');
+  put(root, 'webapp/package-lock.json', packageLock({}));
+  commitAll(root, 'baseline');
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'clean' });
+  for (const path of ['web', 'web/']) {
+    rmSync(join(dir, 'tools.log'), { force: true });
+    const report = await scanProject({ repoRoot: root, path, env });
+    assert.equal(report.scope, 'web');
+    assert.deepEqual(report.units, [
+      { ...notVerified('npm', 'web/docs/package.json', 'no lockfile to audit'), install: ['add a lockfile'] },
+      verified('npm', 'web/package-lock.json', 'osv-scanner'),
+    ]);
+    assert.equal(report.dependencyFilesDigest, scopedDigest(root, ['web/docs/package.json', 'web/package-lock.json']));
+    assert.deepEqual(toolLog(dir).map(({ args, cwd }) => [args.at(-1), cwd]), [
+      ['package-lock.json', join(realpathSync(root), 'web')],
+    ]);
+  }
+  const single = await scanProject({ repoRoot: root, path: 'web/package-lock.json', env });
+  assert.equal(single.scope, 'web/package-lock.json');
+  assert.deepEqual(single.units, [verified('npm', 'web/package-lock.json', 'osv-scanner')]);
+  const nothing = await scanProject({ repoRoot: root, path: 'docs', env });
+  assert.deepEqual(nothing.units, []);
+  assert.equal(nothing.dependencyFilesDigest, sha256(''));
+}));
+
+test('a project unit no tool could check carries the install hints for its tools', () => withSandbox(async (dir) => {
+  const root = committedNpmRepo(dir);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  put(root, 'web/yarn.lock', yarnLock({ lodash: '4.17.20' }));
+  commitAll(root, 'more');
+  const empty = join(dir, 'empty-bin');
+  mkdirSync(empty);
+  const missing = await scanProject({ repoRoot: root, env: toolEnv(dir, empty) });
+  assert.deepEqual(missing.units, [
+    { ...notVerified('npm', 'docs/package.json', 'no lockfile to audit'), install: ['add a lockfile'] },
+    {
+      ...notVerified('npm', 'package-lock.json', 'osv-scanner missing; npm missing'),
+      install: [...OSV_INSTALL, 'install Node.js, which includes npm'],
+    },
+    { ...notVerified('yarn', 'web/yarn.lock', 'osv-scanner missing'), install: OSV_INSTALL },
+  ]);
+  const unsupported = 'bounded tool runs are supported only on linux and darwin';
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const blocked = await scanProject({
+    repoRoot: root, platform: 'win32', env: toolEnv(dir, bin, { 'osv-scanner': 'vuln', npm: 'vuln' }),
+  });
+  assert.deepEqual(blocked.units, [
+    { ...notVerified('npm', 'docs/package.json', unsupported), install: ['add a lockfile'] },
+    { ...notVerified('npm', 'package-lock.json', unsupported), install: [...OSV_INSTALL, 'install Node.js, which includes npm'] },
+    { ...notVerified('yarn', 'web/yarn.lock', unsupported), install: OSV_INSTALL },
+  ]);
+  assert.deepEqual(blocked.findings, []);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('scanProject refuses a bad path or timing before running any tool', () => withSandbox(async (dir) => {
+  const root = committedNpmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  for (const path of ['', '/', '/abs', 'web//', 'a//b', '.', './web', 'web/.', '..', '../web', 'web/../x', 'web\nx', 'web\u007f', 42]) {
+    await assert.rejects(scanProject({ repoRoot: root, path, env }), /path/, JSON.stringify(path));
+  }
+  await assert.rejects(scanProject({ repoRoot: root, timeoutMs: -1, env }), /timeoutMs/);
+  await assert.rejects(scanProject({ repoRoot: root, timeoutMs: Number.NaN, env }), /timeoutMs/);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+const SECURITY_ARTIFACT = '.apex/work/security/2026-12-02-main/dependency-scan.md';
+const projectReport = (overrides = {}) => ({
+  version: 1,
+  mode: 'project',
+  scope: 'whole project',
+  head: 'working tree',
+  sourceSnapshot: DIGEST,
+  dependencyFilesDigest: DIGEST,
+  units: [],
+  findings: [],
+  ...overrides,
+});
+
+test('the project artifact names its scope and has no base, change or category', () => withSandbox(async (dir) => {
+  const root = committedNpmRepo(dir);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  commitAll(root, 'docs');
+  const bin = makeBin(dir, ['osv-scanner']);
+  const report = await scanProject({ repoRoot: root, env: toolEnv(dir, bin, { 'osv-scanner': 'vuln' }) });
+  const reversed = { ...report, units: [...report.units].reverse(), findings: [...report.findings].reverse() };
+  const text = renderProjectDependencyScan(reversed);
+  assert.equal(text, [
+    '# Dependency scan',
+    '',
+    '- **Scope:** whole project',
+    '- **Head:** working tree',
+    `- **Source snapshot:** ${report.sourceSnapshot}`,
+    `- **Dependency files digest:** ${report.dependencyFilesDigest}`,
+    '',
+    '## Ecosystems',
+    '',
+    '| Ecosystem | File | Tool | Status | Reason |',
+    '|---|---|---|---|---|',
+    '| npm | `docs/package.json` | — | not verified | no lockfile to audit |',
+    '| npm | `package-lock.json` | osv-scanner | verified | — |',
+    '',
+    '## Findings',
+    '',
+    '| Package | Version | Advisory | Aliases | Severity | Reported severity | Fixed | File | Tool |',
+    '|---|---|---|---|---|---|---|---|---|',
+    '| evil-pkg | 1.0.0 | MAL-2025-1234 | — | high | unknown | none | `package-lock.json` | osv-scanner |',
+    '| lodash | 4.17.20 | GHSA-35jh-r3h4-6jhm | CVE-2021-23337 | high | 7.2 | 4.17.21 | `package-lock.json` | osv-scanner |',
+    '| minimist | 1.2.0 | GHSA-vh95-rmgr-6w4m | CVE-2020-7598 | medium | MODERATE | 1.2.3 | `package-lock.json` | osv-scanner |',
+    '| minimist | 1.2.0 | GHSA-xvch-5gv4-984h | CVE-2021-44906 | critical | 9.8 | 1.2.6 | `package-lock.json` | osv-scanner |',
+    '',
+  ].join('\n'));
+  assert.doesNotMatch(text, /\*\*Base:\*\*|\| Change \||\| Category \|/);
+  assert.throws(() => parseDependencyScanArtifact(text), /expected one Base line/);
+}));
+
+test('a scoped project artifact shows its path as code, keeps cells safe and says when nothing is in scope', () => {
+  assert.equal(renderProjectDependencyScan(projectReport({ scope: 'web' })), [
+    '# Dependency scan',
+    '',
+    '- **Scope:** `web`',
+    '- **Head:** working tree',
+    `- **Source snapshot:** ${DIGEST}`,
+    `- **Dependency files digest:** ${DIGEST}`,
+    '',
+    '## Ecosystems',
+    '',
+    'No dependency manifest or lockfile in scope.',
+    '',
+    '## Findings',
+    '',
+    '- none',
+    '',
+  ].join('\n'));
+  const long = 'x'.repeat(300);
+  const text = renderProjectDependencyScan(projectReport({
+    scope: 'we`b|x',
+    units: [{
+      ecosystem: 'npm', file: 'a`b/package-lock.json', status: 'not-verified', tool: null,
+      reason: 'npm exited 1: bad\r\nline | here', install: ['install Node.js, which includes npm'],
+    }],
+    findings: [{
+      file: 'a`b/package-lock.json', tool: 'npm', package: 'evil|pkg\u0007', version: long,
+      advisory: 'GHSA-aaaa-bbbb-cccc', aliases: ['CVE-1|2', 'CVE-3'], severity: 'high', reportedSeverity: 'high', fixed: 'none',
+    }],
+  }));
+  const lines = text.split('\n');
+  assert.ok(lines.includes('- **Scope:** `` we`b\\|x ``'));
+  assert.ok(lines.includes('| npm | `` a`b/package-lock.json `` | — | not verified | npm exited 1: bad line \\| here |'));
+  assert.ok(lines.includes(`| evil\\|pkg | ${'x'.repeat(200)} | GHSA-aaaa-bbbb-cccc | CVE-1\\|2, CVE-3 | high | high | none | \`\` a\`b/package-lock.json \`\` | npm |`));
+  assert.ok(!/[\x00-\x09\x0B-\x1F\x7F]/.test(text));
+  const unavailable = 'unavailable (source observations do not support Git submodules)';
+  assert.ok(renderProjectDependencyScan(projectReport({ sourceSnapshot: unavailable })).includes(`- **Source snapshot:** ${unavailable}\n`));
+});
+
+test('renderProjectDependencyScan rejects a report that is not a well-formed project report', () => {
+  for (const report of [
+    null,
+    syntheticReport(),
+    projectReport({ mode: 'scan' }),
+    projectReport({ mode: undefined }),
+    projectReport({ sourceSnapshot: 'later' }),
+    projectReport({ dependencyFilesDigest: 'abc' }),
+  ]) {
+    assert.throws(() => renderProjectDependencyScan(report), /dependency scan report/, JSON.stringify(report));
+  }
+});
+
+test('writeDependencyScanArtifact writes a project report only to a security run and a branch report only to a task run', () => withSandbox((dir) => {
+  const root = makeRepo(dir);
+  const report = projectReport();
+  assert.throws(() => writeDependencyScanArtifact(root, ARTIFACT, report), /work path/);
+  assert.throws(() => writeDependencyScanArtifact(root, '.apex/work/security/2026-12-02-main/report.md', report), /work path/);
+  assert.throws(() => writeDependencyScanArtifact(root, SECURITY_ARTIFACT, syntheticReport()), /work path/);
+  assert.equal(existsSync(join(root, '.apex')), false);
+  const written = writeDependencyScanArtifact(root, SECURITY_ARTIFACT, report);
+  assert.deepEqual(written, { path: SECURITY_ARTIFACT, bytes: Buffer.byteLength(renderProjectDependencyScan(report)) });
+  assert.equal(readFileSync(join(root, SECURITY_ARTIFACT), 'utf8'), renderProjectDependencyScan(report));
+}));
+
+const projectRow = (name, version, advisory, severity, fixed) => ({
+  package: name, version, advisory, severity, fixed, file: 'package-lock.json',
+});
+const DOCS_MANIFEST_UNIT = {
+  ecosystem: 'npm', file: 'docs/package.json', status: 'not-verified', reason: 'no lockfile to audit', install: ['add a lockfile'],
+};
+
+test('the project CLI writes the security artifact and prints one receipt line with the rows and counts', () => withSandbox((dir) => {
+  const root = committedNpmRepo(dir);
+  put(root, 'docs/package.json', '{"name":"docs"}\n');
+  commitAll(root, 'docs');
+  const bin = makeBin(dir, ['osv-scanner', 'npm']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  const result = runCli(
+    ['project', '--repo-root', root, '--output', SECURITY_ARTIFACT, '--timeout-ms', '5000'],
+    { env, cwd: dir },
+  );
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  assert.equal(result.stdout, `${JSON.stringify({
+    version: 1,
+    mode: 'project',
+    artifact: SECURITY_ARTIFACT,
+    scope: 'whole project',
+    units: [DOCS_MANIFEST_UNIT, { ecosystem: 'npm', file: 'package-lock.json', status: 'verified', tool: 'osv-scanner' }],
+    findings: [
+      projectRow('evil-pkg', '1.0.0', 'MAL-2025-1234', 'high', 'none'),
+      projectRow('lodash', '4.17.20', 'GHSA-35jh-r3h4-6jhm', 'high', '4.17.21'),
+      projectRow('minimist', '1.2.0', 'GHSA-vh95-rmgr-6w4m', 'medium', '1.2.3'),
+      projectRow('minimist', '1.2.0', 'GHSA-xvch-5gv4-984h', 'critical', '1.2.6'),
+    ],
+    counts: { critical: 1, high: 2, medium: 1, low: 0 },
+    unverified: ['npm'],
+  })}\n`);
+  const text = readFileSync(join(root, SECURITY_ARTIFACT), 'utf8');
+  assert.match(text, /^# Dependency scan\n\n- \*\*Scope:\*\* whole project\n- \*\*Head:\*\* working tree\n/);
+  assert.throws(() => parseDependencyScanArtifact(text), /expected one Base line/);
+
+  const scoped = runCli(['project', '--repo-root', root, '--output', SECURITY_ARTIFACT, '--path', 'docs/'], { env, cwd: dir });
+  assert.equal(scoped.stderr, '');
+  assert.equal(scoped.status, 0);
+  assert.equal(scoped.stdout, `${JSON.stringify({
+    version: 1,
+    mode: 'project',
+    artifact: SECURITY_ARTIFACT,
+    scope: 'docs',
+    units: [DOCS_MANIFEST_UNIT],
+    findings: [],
+    counts: { critical: 0, high: 0, medium: 0, low: 0 },
+    unverified: ['npm'],
+  })}\n`);
+  assert.match(readFileSync(join(root, SECURITY_ARTIFACT), 'utf8'), /^- \*\*Scope:\*\* `docs`$/m);
+}));
+
+test('the project CLI writes only to a security run and the scan CLI never does', () => withSandbox((dir) => {
+  const root = committedNpmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  const project = runCli(['project', '--repo-root', root, '--output', ARTIFACT], { env, cwd: dir });
+  assert.equal(project.status, 1);
+  assertOneErrorLine(project, /work path/);
+  const scan = runCli(['scan', '--repo-root', root, '--base', 'HEAD', '--output', SECURITY_ARTIFACT], { env, cwd: dir });
+  assert.equal(scan.status, 1);
+  assertOneErrorLine(scan, /work path/);
+  assert.equal(existsSync(join(root, '.apex')), false, 'nothing was written');
+  assert.deepEqual(toolLog(dir), [], 'the output path is checked before any tool runs');
+}));
+
+test('the project CLI exits 2 on usage errors with one stderr line', () => withSandbox((dir) => {
+  const root = committedNpmRepo(dir);
+  const bin = makeBin(dir, ['osv-scanner']);
+  const env = toolEnv(dir, bin, { 'osv-scanner': 'vuln' });
+  const project = ['project', '--repo-root', root, '--output', SECURITY_ARTIFACT];
+  for (const [args, pattern] of [
+    [['project', '--repo-root', root], /project needs --output/],
+    [['project', '--output', SECURITY_ARTIFACT], /--repo-root is required/],
+    [['project', 'extra', '--repo-root', root, '--output', SECURITY_ARTIFACT], /usage/],
+    [[...project, '--base', 'HEAD'], /project takes no --base/],
+    [[...project, '--path', ''], /invalid project path/],
+    [[...project, '--path', '/abs'], /invalid project path/],
+    [[...project, '--path', '../web'], /invalid project path/],
+    [[...project, '--path', 'web/./x'], /invalid project path/],
+    [[...project, '--path', 'web//x'], /invalid project path/],
+    [[...project, '--path', 'web\nx'], /invalid project path/],
+    [[...project, '--path', 'web\x01x'], /invalid project path/],
+    [[...project, '--timeout-ms', 'soon'], /--timeout-ms: /],
+    [['scan', '--repo-root', root, '--base', 'HEAD', '--output', ARTIFACT, '--path', 'web'], /scan takes no --path/],
+    [['preflight', '--repo-root', root, '--path', 'web'], /preflight takes only --repo-root/],
+  ]) {
+    const result = runCli(args, { env, cwd: dir });
+    assert.equal(result.status, 2, `exit 2 for ${JSON.stringify(args)}`);
+    assertOneErrorLine(result, pattern);
+  }
+  assert.equal(existsSync(join(root, '.apex')), false);
+  assert.deepEqual(toolLog(dir), []);
+}));
+
+test('every project-mode scanner run gets only allow-listed variables and the same safe arguments', () => withSandbox(async (dir) => {
+  const root = makeRepo(dir);
+  put(root, 'package-lock.json', packageLock({ lodash: '4.17.20' }));
+  put(root, 'php/composer.lock', '{}\n');
+  put(root, 'pnpm/pnpm-lock.yaml', PNPM_V9_HEAD);
+  put(root, 'py/uv.lock', 'version = 1\n');
+  put(root, 'req/requirements.txt', 'requests==2.31.0\n');
+  put(root, 'web/yarn.lock', yarnLock({ lodash: '4.17.20', minimist: '1.2.5' }));
+  commitAll(root, 'baseline');
+  const tools = ['composer', 'npm', 'osv-scanner', 'pip-audit', 'pnpm', 'uv'];
+  const bin = makeBin(dir, tools);
+  const tmp = tmpdir();
+  // osv-scanner in yarn mode fails on every other lockfile, so each native
+  // audit runs as well; the yarn findings never add a run on a base copy.
+  const modes = { 'osv-scanner': 'yarn', npm: 'error', pnpm: 'error', composer: 'error', uv: 'error', 'pip-audit': 'error' };
+  const env = {
+    ...toolEnv(dir, bin, modes, { recordEnv: true }),
+    HTTPS_PROXY: PROXY,
+    TMPDIR: tmp,
+    [SENTINEL]: SECRET,
+    npm_config_registry: 'https://registry.attacker.test/',
+  };
+  const real = realpathSync(root);
+  const ranSafely = (records) => {
+    const cacheDir = records.find(({ tool }) => tool === 'pip-audit')?.args.at(-1);
+    assert.deepEqual(records.map(({ tool, args, cwd }) => [tool, args, cwd]), [
+      ['osv-scanner', [...OSV_ARGS, 'package-lock.json'], real],
+      ['npm', ['audit', '--json'], real],
+      ['osv-scanner', [...OSV_ARGS, 'composer.lock'], join(real, 'php')],
+      ['composer', COMPOSER_ARGS, join(real, 'php')],
+      ['osv-scanner', [...OSV_ARGS, 'pnpm-lock.yaml'], join(real, 'pnpm')],
+      ['pnpm', ['audit', '--json', '--ignore-pnpmfile', '--pm-on-fail=ignore'], join(real, 'pnpm')],
+      ['osv-scanner', [...OSV_ARGS, 'uv.lock'], join(real, 'py')],
+      ['uv', UV_ARGS, join(real, 'py')],
+      ['osv-scanner', [...OSV_ARGS, 'requirements.txt'], join(real, 'req')],
+      ['pip-audit', pipAuditArgs(cacheDir), join(real, 'req')],
+      ['osv-scanner', [...OSV_ARGS, 'yarn.lock'], join(real, 'web')],
+    ]);
+    assertFreshCacheDirs(dir);
+  };
+
+  const report = await scanProject({ repoRoot: root, env });
+  assert.ok(report.findings.length > 0, 'the yarn lockfile has findings');
+  ranSafely(toolLog(dir));
+  assertMinimalEnvironment(toolLog(dir), { bin, tmp });
+
+  // The CLI passes its own process.env, which holds the same variables.
+  rmSync(join(dir, 'tools.log'));
+  const result = runCli(['project', '--repo-root', root, '--output', SECURITY_ARTIFACT], { env, cwd: dir });
+  assert.equal(result.stderr, '');
+  assert.equal(result.status, 0);
+  ranSafely(toolLog(dir));
+  assertMinimalEnvironment(toolLog(dir), { bin, tmp });
 }));

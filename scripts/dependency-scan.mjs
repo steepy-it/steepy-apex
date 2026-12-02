@@ -1,9 +1,12 @@
-// Dependency scan: finds the dependency files a branch changed, runs a bounded
-// scanner per lockfile (osv-scanner first, then the ecosystem's own audit
-// command), classifies every advisory as added, updated or pre-existing
-// against the base, and writes `dependency-scan.md` through the confined
-// work-path primitives. It never installs anything and never invents a
-// finding: a unit no tool could check is reported `not verified`.
+// Dependency scan: runs a bounded scanner per lockfile (osv-scanner first,
+// then the ecosystem's own audit command) and writes `dependency-scan.md`
+// through the confined work-path primitives. Branch mode (`scan`) checks the
+// dependency files a branch changed and classifies every advisory as added,
+// updated or pre-existing against the base, into a task run. Project mode
+// (`project`, used by the `security` command) checks every tracked dependency
+// file, or those under one path, with no base, into a security run. It never
+// installs anything and never invents a finding: a unit no tool could check is
+// reported `not verified`.
 import { createHash } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import {
@@ -138,8 +141,9 @@ function isOrdinaryFile(root, path) {
   }
 }
 
-function dependencyFilesAt(root) {
-  const listed = nulPaths(git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']));
+function dependencyFilesAt(root, { untracked = true } = {}) {
+  const args = untracked ? ['ls-files', '-z', '--cached', '--others', '--exclude-standard'] : ['ls-files', '-z', '--cached'];
+  const listed = nulPaths(git(root, args));
   return [...new Set(listed)]
     .filter((path) => dependencyEntry(path) !== null && !inNodeModules(path) && isOrdinaryFile(root, path))
     .sort(byteOrder);
@@ -1020,6 +1024,11 @@ async function checkUnit(root, baseSha, unit, { env, timeoutMs, platform }) {
       reasons.push(outcome.reason);
       continue;
     }
+    // Project mode has no base: a finding is reported without change or category.
+    if (baseSha === null) {
+      const findings = outcome.findings.map((found) => ({ file: unit.file, tool, ...found }));
+      return { unit: record('verified', tool, null), findings };
+    }
     const changeFor = outcome.findings.length > 0
       ? await baseChange(root, baseSha, unit, { tool, file, env, timeoutMs })
       : null;
@@ -1068,14 +1077,77 @@ export async function scanDependencies({
   return report;
 }
 
+// Install hints per tool. steepy-apex never installs anything itself.
+const TOOL_INSTALL_HINTS = Object.freeze({
+  'osv-scanner': Object.freeze(['brew install osv-scanner', 'https://github.com/google/osv-scanner']),
+  npm: Object.freeze(['install Node.js, which includes npm']),
+  pnpm: Object.freeze(['npm install -g pnpm']),
+  composer: Object.freeze(['brew install composer']),
+  uv: Object.freeze(['brew install uv']),
+  'pip-audit': Object.freeze(['uv tool install pip-audit', 'pipx install pip-audit']),
+});
+const ADD_LOCKFILE = 'add a lockfile';
+
+// A manifest needs a lockfile; a lockfile needs one of its tools.
+const installHints = (unit) => (unit.kind === 'manifest'
+  ? [ADD_LOCKFILE]
+  : unit.tools.flatMap((tool) => TOOL_INSTALL_HINTS[tool] ?? []));
+
+// A repository-relative path that limits a project scan: no control
+// character, not absolute, and no empty, `.` or `..` segment. One trailing
+// `/` is dropped.
+function projectPath(value) {
+  const invalid = () => new Error(`invalid project path '${oneLine(value)}'`);
+  if (typeof value !== 'string' || value === '' || /[\x00-\x1F\x7F]/.test(value) || isAbsolute(value)) throw invalid();
+  const path = value.endsWith('/') ? value.slice(0, -1) : value;
+  if (path.split('/').some((segment) => segment === '' || segment === '.' || segment === '..')) throw invalid();
+  return path;
+}
+
+// Every tracked dependency file in the working tree, or under `path`, with no
+// base: the `security` command's whole-project lookup. A unit no tool could
+// check carries its install hints.
+export async function scanProject({
+  repoRoot,
+  path = null,
+  env = process.env,
+  timeoutMs = DEFAULT_TIMEOUT_MS,
+  platform = process.platform,
+} = {}) {
+  assertTimeoutMs(timeoutMs);
+  const root = repositoryRoot(repoRoot);
+  const scope = path === null ? null : projectPath(path);
+  const present = dependencyFilesAt(root, { untracked: false })
+    .filter((file) => scope === null || file === scope || file.startsWith(`${scope}/`));
+  const report = {
+    version: 1,
+    mode: 'project',
+    scope: scope ?? 'whole project',
+    head: 'working tree',
+    sourceSnapshot: sourceSnapshot(root),
+    dependencyFilesDigest: digestFiles(root, present),
+    units: [],
+    findings: [],
+  };
+  for (const unit of groupUnits(present, present)) {
+    const checked = await checkUnit(root, null, unit, { env, timeoutMs, platform });
+    report.units.push(checked.unit.status === 'verified' ? checked.unit : { ...checked.unit, install: installHints(unit) });
+    report.findings.push(...checked.findings);
+  }
+  report.findings.sort(findingOrder);
+  return report;
+}
+
 // Artifact -------------------------------------------------------------------
 
 const SHA_PATTERN = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
 const DIGEST_PATTERN = /^[0-9a-f]{64}$/;
 const UNAVAILABLE_PATTERN = /^unavailable \([^\x00-\x1F\x7F]+\)$/;
 const NO_CHANGE_LINE = 'No dependency manifest or lockfile changed between the base and the working tree.';
+const NOTHING_IN_SCOPE_LINE = 'No dependency manifest or lockfile in scope.';
 const CELL_LIMIT = 200;
 const ARTIFACT_OPTIONS = Object.freeze({ expect: 'work-output', family: 'dependency-scan' });
+const PROJECT_ARTIFACT_OPTIONS = Object.freeze({ expect: 'work-output', family: 'security-dependency-scan' });
 
 // Every value in a table cell came from a tool, Git or a filename: keep it on
 // one line, bounded, and unable to open a new table column.
@@ -1093,16 +1165,39 @@ function codeCell(value) {
   return `${fence} ${text} ${fence}`;
 }
 
-function assertReportHeader(report) {
-  if (!isObject(report)) throw new Error('dependency scan report must be an object');
-  if (!SHA_PATTERN.test(report.base)) throw new Error('dependency scan report base must be a full commit sha');
+function assertSnapshotAndDigest(report) {
   if (!DIGEST_PATTERN.test(report.sourceSnapshot) && !UNAVAILABLE_PATTERN.test(report.sourceSnapshot)) {
     throw new Error('dependency scan report source snapshot must be a digest or unavailable (<reason>)');
   }
   if (!DIGEST_PATTERN.test(report.dependencyFilesDigest)) {
     throw new Error('dependency scan report dependency files digest must be a SHA-256 digest');
   }
+}
+
+function assertReportHeader(report) {
+  if (!isObject(report)) throw new Error('dependency scan report must be an object');
+  if (!SHA_PATTERN.test(report.base)) throw new Error('dependency scan report base must be a full commit sha');
+  assertSnapshotAndDigest(report);
   if (typeof report.dependencyChanged !== 'boolean') throw new Error('dependency scan report change must be boolean');
+}
+
+function assertProjectReportHeader(report) {
+  if (!isObject(report)) throw new Error('dependency scan report must be an object');
+  if (report.mode !== 'project') throw new Error('dependency scan report mode must be project');
+  assertSnapshotAndDigest(report);
+}
+
+// The units table both modes share, in canonical order.
+function unitTable(units) {
+  const sorted = [...units].sort((a, b) => byteOrder(a.file, b.file) || byteOrder(a.ecosystem, b.ecosystem));
+  return [
+    '| Ecosystem | File | Tool | Status | Reason |',
+    '|---|---|---|---|---|',
+    ...sorted.map((unit) => {
+      const status = unit.status === 'verified' ? 'verified' : 'not verified';
+      return `| ${cell(unit.ecosystem)} | ${codeCell(unit.file)} | ${cell(unit.tool)} | ${status} | ${cell(unit.reason)} |`;
+    }),
+  ];
 }
 
 export function renderDependencyScan(report) {
@@ -1119,17 +1214,12 @@ export function renderDependencyScan(report) {
     '## Ecosystems',
     '',
   ];
-  const units = [...report.units].sort((a, b) => byteOrder(a.file, b.file) || byteOrder(a.ecosystem, b.ecosystem));
   if (!report.dependencyChanged) {
     lines.push(NO_CHANGE_LINE);
-  } else if (units.length === 0) {
+  } else if (report.units.length === 0) {
     lines.push('- none');
   } else {
-    lines.push('| Ecosystem | File | Tool | Status | Reason |', '|---|---|---|---|---|');
-    for (const unit of units) {
-      const status = unit.status === 'verified' ? 'verified' : 'not verified';
-      lines.push(`| ${cell(unit.ecosystem)} | ${codeCell(unit.file)} | ${cell(unit.tool)} | ${status} | ${cell(unit.reason)} |`);
-    }
+    lines.push(...unitTable(report.units));
   }
   lines.push('', '## Findings', '');
   const findings = [...report.findings].sort(findingOrder);
@@ -1159,11 +1249,57 @@ export function renderDependencyScan(report) {
   return `${lines.join('\n')}\n`;
 }
 
+// A project scan has no base, so its findings have no change or category.
+export function renderProjectDependencyScan(report) {
+  assertProjectReportHeader(report);
+  const lines = [
+    '# Dependency scan',
+    '',
+    `- **Scope:** ${report.scope === 'whole project' ? 'whole project' : codeCell(report.scope)}`,
+    '- **Head:** working tree',
+    `- **Source snapshot:** ${report.sourceSnapshot}`,
+    `- **Dependency files digest:** ${report.dependencyFilesDigest}`,
+    '',
+    '## Ecosystems',
+    '',
+    ...(report.units.length === 0 ? [NOTHING_IN_SCOPE_LINE] : unitTable(report.units)),
+    '',
+    '## Findings',
+    '',
+  ];
+  const findings = [...report.findings].sort(findingOrder);
+  if (findings.length === 0) {
+    lines.push('- none');
+  } else {
+    lines.push(
+      '| Package | Version | Advisory | Aliases | Severity | Reported severity | Fixed | File | Tool |',
+      '|---|---|---|---|---|---|---|---|---|',
+    );
+    for (const finding of findings) {
+      lines.push(`| ${[
+        cell(finding.package),
+        cell(finding.version),
+        cell(finding.advisory),
+        cell(finding.aliases.join(', ')),
+        cell(finding.severity),
+        cell(finding.reportedSeverity),
+        cell(finding.fixed),
+        codeCell(finding.file),
+        cell(finding.tool),
+      ].join(' | ')} |`);
+    }
+  }
+  return `${lines.join('\n')}\n`;
+}
+
+// A project report goes only to a security run, a branch report only to a task run.
 export function writeDependencyScanArtifact(repoRoot, outputPath, report) {
-  const { path } = parseWorkPath(outputPath, 'work-output', 'dependency-scan');
-  const content = renderDependencyScan(report);
-  mkdirWorkPath(repoRoot, path, ARTIFACT_OPTIONS);
-  return writeWorkPath(repoRoot, path, content, ARTIFACT_OPTIONS);
+  const project = report?.mode === 'project';
+  const options = project ? PROJECT_ARTIFACT_OPTIONS : ARTIFACT_OPTIONS;
+  const { path } = parseWorkPath(outputPath, options.expect, options.family);
+  const content = project ? renderProjectDependencyScan(report) : renderDependencyScan(report);
+  mkdirWorkPath(repoRoot, path, options);
+  return writeWorkPath(repoRoot, path, content, options);
 }
 
 const HEADER_FIELDS = Object.freeze([
@@ -1196,17 +1332,6 @@ export function parseDependencyScanArtifact(text) {
 
 // Preflight ------------------------------------------------------------------
 
-// Install hints per tool. steepy-apex never installs anything itself.
-const TOOL_INSTALL_HINTS = Object.freeze({
-  'osv-scanner': Object.freeze(['brew install osv-scanner', 'https://github.com/google/osv-scanner']),
-  npm: Object.freeze(['install Node.js, which includes npm']),
-  pnpm: Object.freeze(['npm install -g pnpm']),
-  composer: Object.freeze(['brew install composer']),
-  uv: Object.freeze(['brew install uv']),
-  'pip-audit': Object.freeze(['uv tool install pip-audit', 'pipx install pip-audit']),
-});
-const ADD_LOCKFILE = 'add a lockfile';
-
 // Lists what a scan could check right now. It runs no tool and makes no
 // network call: availability is a PATH lookup only.
 export function preflightDependencies({ repoRoot, env = process.env } = {}) {
@@ -1228,10 +1353,7 @@ export function preflightDependencies({ repoRoot, env = process.env } = {}) {
   const hints = new Map();
   for (const { unit, receipt } of units) {
     if (receipt.covered) continue;
-    const install = unit.kind === 'manifest'
-      ? [ADD_LOCKFILE]
-      : unit.tools.flatMap((tool) => TOOL_INSTALL_HINTS[tool] ?? []);
-    hints.set(unit.ecosystem, [...(hints.get(unit.ecosystem) ?? []), ...install]);
+    hints.set(unit.ecosystem, [...(hints.get(unit.ecosystem) ?? []), ...installHints(unit)]);
   }
   const ordered = (install) => [
     ...unique(install.filter((hint) => hint !== ADD_LOCKFILE)),
@@ -1252,10 +1374,22 @@ export function preflightDependencies({ repoRoot, env = process.env } = {}) {
 // CLI ----------------------------------------------------------------------------
 
 const USAGE = 'usage: dependency-scan.mjs scan --repo-root <root> --base <ref> --output <work-path> '
-  + '[--timeout-ms <n>] | dependency-scan.mjs preflight --repo-root <root>';
+  + '[--timeout-ms <n>] | dependency-scan.mjs project --repo-root <root> --output <work-path> '
+  + '[--path <repo-path>] [--timeout-ms <n>] | dependency-scan.mjs preflight --repo-root <root>';
 const RECEIPT_COUNTS = Object.freeze({ blocking: 'blocking', 'human-decision': 'humanDecision', report: 'report' });
 
 class UsageError extends Error {}
+
+function readTimeoutMs(value) {
+  if (value === undefined) return DEFAULT_TIMEOUT_MS;
+  const timeoutMs = /^\d+$/.test(value) ? Number(value) : Number.NaN;
+  try {
+    assertTimeoutMs(timeoutMs);
+  } catch (error) {
+    throw new UsageError(`--timeout-ms: ${error.message}`);
+  }
+  return timeoutMs;
+}
 
 function parseCli(argv) {
   let parsed;
@@ -1266,6 +1400,7 @@ function parseCli(argv) {
         'repo-root': { type: 'string' },
         base: { type: 'string' },
         output: { type: 'string' },
+        path: { type: 'string' },
         'timeout-ms': { type: 'string' },
       },
       allowPositionals: true,
@@ -1279,24 +1414,39 @@ function parseCli(argv) {
   const [mode] = positionals;
   if (!values['repo-root']) throw new UsageError(`--repo-root is required; ${USAGE}`);
   if (mode === 'preflight') {
-    if (values.base !== undefined || values.output !== undefined || values['timeout-ms'] !== undefined) {
+    if (values.base !== undefined || values.output !== undefined || values['timeout-ms'] !== undefined
+      || values.path !== undefined) {
       throw new UsageError(`preflight takes only --repo-root; ${USAGE}`);
     }
     return { mode, repoRoot: values['repo-root'] };
   }
+  if (mode === 'project') {
+    if (values.base !== undefined) throw new UsageError(`project takes no --base; ${USAGE}`);
+    if (!values.output) throw new UsageError(`project needs --output; ${USAGE}`);
+    let path = null;
+    if (values.path !== undefined) {
+      try {
+        path = projectPath(values.path);
+      } catch (error) {
+        throw new UsageError(`--path: ${error.message}`);
+      }
+    }
+    const timeoutMs = readTimeoutMs(values['timeout-ms']);
+    return { mode, repoRoot: values['repo-root'], output: values.output, path, timeoutMs };
+  }
   if (mode !== 'scan') throw new UsageError(`unknown mode '${mode}'; ${USAGE}`);
   if (!values.base || !values.output) throw new UsageError(`scan needs --base and --output; ${USAGE}`);
-  let timeoutMs = DEFAULT_TIMEOUT_MS;
-  if (values['timeout-ms'] !== undefined) {
-    timeoutMs = /^\d+$/.test(values['timeout-ms']) ? Number(values['timeout-ms']) : Number.NaN;
-    try {
-      assertTimeoutMs(timeoutMs);
-    } catch (error) {
-      throw new UsageError(`--timeout-ms: ${error.message}`);
-    }
-  }
+  if (values.path !== undefined) throw new UsageError(`scan takes no --path; ${USAGE}`);
+  const timeoutMs = readTimeoutMs(values['timeout-ms']);
   return { mode, repoRoot: values['repo-root'], base: values.base, output: values.output, timeoutMs };
 }
+
+const unitReceipt = (unit) => (unit.status === 'verified'
+  ? { ecosystem: unit.ecosystem, file: unit.file, status: 'verified', tool: unit.tool }
+  : { ecosystem: unit.ecosystem, file: unit.file, status: 'not-verified', reason: unit.reason });
+
+const unverifiedEcosystems = (units) => unique(units.filter((unit) => unit.status !== 'verified')
+  .map((unit) => unit.ecosystem)).sort(byteOrder);
 
 function scanReceipt(report, artifact) {
   const counts = { blocking: 0, humanDecision: 0, report: 0 };
@@ -1307,12 +1457,29 @@ function scanReceipt(report, artifact) {
     artifact,
     base: report.base,
     dependencyChanged: report.dependencyChanged,
-    units: report.units.map((unit) => (unit.status === 'verified'
-      ? { ecosystem: unit.ecosystem, file: unit.file, status: 'verified', tool: unit.tool }
-      : { ecosystem: unit.ecosystem, file: unit.file, status: 'not-verified', reason: unit.reason })),
+    units: report.units.map(unitReceipt),
     counts,
-    unverified: unique(report.units.filter((unit) => unit.status !== 'verified').map((unit) => unit.ecosystem))
-      .sort(byteOrder),
+    unverified: unverifiedEcosystems(report.units),
+  };
+}
+
+// Project findings have no category, so the receipt counts them by severity.
+function projectReceipt(report, artifact) {
+  const counts = { critical: 0, high: 0, medium: 0, low: 0 };
+  for (const finding of report.findings) counts[finding.severity] += 1;
+  return {
+    version: 1,
+    mode: 'project',
+    artifact,
+    scope: report.scope,
+    units: report.units.map((unit) => (unit.status === 'verified'
+      ? unitReceipt(unit)
+      : { ...unitReceipt(unit), install: unit.install })),
+    findings: report.findings.map(({ package: name, version, advisory, severity, fixed, file }) => ({
+      package: name, version, advisory, severity, fixed, file,
+    })),
+    counts,
+    unverified: unverifiedEcosystems(report.units),
   };
 }
 
@@ -1333,6 +1500,13 @@ export async function main(argv = process.argv.slice(2)) {
   try {
     if (cli.mode === 'preflight') {
       console.log(JSON.stringify(preflightDependencies({ repoRoot: cli.repoRoot })));
+      return 0;
+    }
+    if (cli.mode === 'project') {
+      const { path } = parseWorkPath(cli.output, 'work-output', 'security-dependency-scan');
+      const report = await scanProject({ repoRoot: cli.repoRoot, path: cli.path, timeoutMs: cli.timeoutMs });
+      writeDependencyScanArtifact(cli.repoRoot, path, report);
+      console.log(JSON.stringify(projectReceipt(report, path)));
       return 0;
     }
     const { path } = parseWorkPath(cli.output, 'work-output', 'dependency-scan');
