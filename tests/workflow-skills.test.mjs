@@ -2392,8 +2392,8 @@ test('review: inline evidence capture and in-session judgement are locked across
   assert.doesNotMatch(ceremony, /dispatch[^.]*collector/i);
 });
 
-test('standalone skills (init, check, new-surface, discovery) are harness-neutral — Engine-root block, no Claude-only slash/env syntax', () => {
-  for (const name of ['init', 'check', 'new-surface', 'discovery']) {
+test('standalone skills (init, check, new-surface, discovery, security) are harness-neutral — Engine-root block, no Claude-only slash/env syntax', () => {
+  for (const name of ['init', 'check', 'new-surface', 'discovery', 'security']) {
     const text = skillText(name);
     const engineRootBlock =
       `> **Engine root:** this skill's base directory is \`<engine-root>/skills/${name}/\`; engine\n` +

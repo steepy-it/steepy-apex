@@ -594,6 +594,19 @@ test('directoryPaths keeps every inception helper, reached engine module, and sk
   assert.deepEqual(directoryPaths(list), list);
 });
 
+test('directoryPaths keeps NOTICE and every security skill file unchanged', () => {
+  const list = [
+    'NOTICE',
+    'skills/security/SKILL.md',
+    'skills/security/setup.md',
+    'skills/security/audit.md',
+    'skills/security/finish.md',
+    'skills/security/area-researcher-prompt.md',
+    'skills/security/area-verifier-prompt.md',
+  ];
+  assert.deepEqual(directoryPaths(list), list);
+});
+
 test('the directory payload declares no command hook', () => {
   const repoRoot = join(here, '..');
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));

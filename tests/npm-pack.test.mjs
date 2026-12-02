@@ -105,6 +105,13 @@ test('npm tarball includes all eleven SKILL.md files', () => {
     'step files named by each SKILL.md step map');
 });
 
+test('npm tarball includes the security area researcher and verifier prompts', () => {
+  assertPacked([
+    'skills/security/area-researcher-prompt.md',
+    'skills/security/area-verifier-prompt.md',
+  ]);
+});
+
 test('npm tarball includes the seven subagent prompt templates', () => {
   assertPacked([
     'skills/implement/implementer-prompt.md',
