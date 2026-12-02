@@ -62,10 +62,10 @@ import { readFileSync } from 'node:fs';
 const HERE = dirname(fileURLToPath(import.meta.url)); // <root>/adapters/dsh
 const PACKAGE_ROOT = dirname(dirname(HERE)); // <root>
 
-// The ten canonical skills, invocation order per the routing chain.
+// The eleven canonical skills, invocation order per the routing chain.
 const SKILL_NAMES = [
   'inception', 'init', 'check', 'new-surface', 'discovery', 'brainstorm',
-  'plan', 'implement', 'review', 'loop-engineer',
+  'plan', 'implement', 'review', 'loop-engineer', 'security',
 ];
 
 // The model-facing channel. A command's output is rendered to the human and
@@ -233,7 +233,7 @@ const SKILL_TOOL_PARAMETERS = {
     skill: {
       type: 'string',
       enum: [...SKILL_NAMES],
-      description: `One of the ten canonical skill names: ${SKILL_NAMES.join(', ')}.`,
+      description: `One of the eleven canonical skill names: ${SKILL_NAMES.join(', ')}.`,
     },
     args: {
       type: 'string',
@@ -290,7 +290,7 @@ function registerSkillTool(scoped) {
   try {
     tools.register({
       name: SKILL_TOOL_NAME,
-      description: `Load one of the ten canonical Steepy Apex skills (${SKILL_NAMES.join(', ')}) and return its exact prose from the engine root.`,
+      description: `Load one of the eleven canonical Steepy Apex skills (${SKILL_NAMES.join(', ')}) and return its exact prose from the engine root.`,
       parameters: SKILL_TOOL_PARAMETERS,
       output: { schema: { type: 'string' }, render: renderSkillTool },
       execute: executeSkillTool,

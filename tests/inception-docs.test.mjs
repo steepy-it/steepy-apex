@@ -143,8 +143,8 @@ test('architecture doc counts ten skills, lists the helper, and has the effects 
   const architecture = read('docs', 'architecture.md');
   assert.match(architecture, /the 10 skills/);
   assert.doesNotMatch(architecture, /\bnine\b/i);
-  assert.match(architecture, /registers ten `steepy-apex-<skill>` commands/);
-  assert.match(architecture, /ten `steepy-<skill>` commands/);
+  assert.match(architecture, /registers eleven `steepy-apex-<skill>` commands/);
+  assert.match(architecture, /eleven `steepy-<skill>` commands/);
   assert.match(architecture, /\| `inception-state\.mjs` \|/);
   assert.match(architecture, /\| Inception \| Writes `\.apex\/inception\/` and the application's files; runs the approved tools \(installs, generators, builds, tests\); may reach official sources and package registries; remote operations only after explicit authorization\. \|/);
   assert.doesNotMatch(read('docs', 'installation.md'), /\bnine\b/i);
