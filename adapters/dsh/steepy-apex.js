@@ -211,7 +211,7 @@ function registerCommands(scoped) {
         handler: (invocation) => commandResult(skill, invocation),
       });
     } catch {
-      // this one name was rejected — keep going, the other nine still register.
+      // this one name was rejected — keep going, the other ten still register.
     }
   }
 }

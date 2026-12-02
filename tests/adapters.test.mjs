@@ -1592,10 +1592,10 @@ describe('dsh adapter (adapters/dsh/steepy-apex.js)', () => {
     assert.deepEqual(state.commandRegistrations, [], 'no command is registered without the service');
   });
 
-  it('one rejected command registration never aborts the other nine', () => {
+  it('one rejected command registration never aborts the other ten', () => {
     const { ctx, state } = makeDsh({ rejectCommand: 'steepy-plan' });
     assert.doesNotThrow(() => mod.apply(ctx));
-    assert.equal(state.commandRegistrations.length, skillNames.length - 1, 'the other nine still register');
+    assert.equal(state.commandRegistrations.length, skillNames.length - 1, 'the other ten still register');
     assert.ok(!state.commands['steepy-plan'], 'the rejected one is simply absent');
     assert.ok(state.commands['steepy-review'], 'a registration after the rejected one still happens');
   });
