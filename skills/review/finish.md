@@ -3,7 +3,9 @@
 ### Step 4 — Report
 
 Report, with evidence: tests pass/fail (with output), every active criterion or Gear-4 terminal
-condition met or not, and the gate outcome. Regular review is reviewable as complete only when
+condition met or not, and the gate outcome. For regular review, end the chat report with a
+**Security** block: the security review status, each `## For the human` item (or `none`) and the
+`## Security decisions` lines. Regular review is reviewable as complete only when
 `validate-hub` is green, every success criterion is backed by real command output, and the accepted
 security review report records `Status: Approved`. When it does not, report that: manual drive stops
 without publishing READY, and autopilot appends the correlated `BLOCKED` marker (below). Gear-4 review

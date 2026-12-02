@@ -28,7 +28,8 @@ implementer self-review and these deterministic gates are its terminal assurance
 **Gear 3 only.** Only after the whole-branch review approves, tell the user the next step is the `review` skill
 (invoke it the way your harness invokes skills). Run the `review` skill in a new session:
 this phase's context does not serve review, and every turn of the review phase would pay to
-carry it forward.
+carry it forward. Open the handoff message with the security review result line (see "Execution
+discipline" in `SKILL.md`), so the user sees it before switching to `review`.
 
 The handoff message must name the concrete inputs by repo-relative path so the fresh review session
 starts from those files, not from this conversation's memory. Its payload is exactly:

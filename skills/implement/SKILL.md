@@ -17,7 +17,7 @@ reviewers and hands the result to the `review` phase.
 
 ## Execution discipline
 
-Keep between-task updates brief: which task finished and what comes next (e.g. "Task 2 approved, moving to Task 3") — the ledger and the tool results carry the record. Never ask "should I continue?" between tasks; execute the accepted input straight through. The only reasons to stop mid-run are an unresolved **BLOCKED** status, a genuine **NEEDS_CONTEXT** question from an implementer, a direct Gear-2 spec that requires decomposition, a fix loop parked by the fix-round cap, the manual-drive unverified-ecosystem question (Step 4), or all tasks complete.
+Keep between-task updates brief: which task finished and what comes next (e.g. "Task 2 approved, moving to Task 3") — the ledger and the tool results carry the record. At gear 3, name the security review the same way: one line when it starts (e.g. "All tasks done, starting the security review: dependency scan, then a security reviewer") and one with its result, built only from the scan receipt counts and the reviewer's status and signals (e.g. "Security review approved: 0 blocking CVEs, 1 for your decision at review, not verified: python. Moving to the whole-branch review"). Never ask "should I continue?" between tasks; execute the accepted input straight through. The only reasons to stop mid-run are an unresolved **BLOCKED** status, a genuine **NEEDS_CONTEXT** question from an implementer, a direct Gear-2 spec that requires decomposition, a fix loop parked by the fix-round cap, the manual-drive unverified-ecosystem question (Step 4), or all tasks complete.
 
 ## Checklist
 

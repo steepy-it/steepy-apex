@@ -88,8 +88,8 @@ Claude Code syntax is shown below; see the [installation guide](docs/installatio
 | `/steepy-apex:new-surface` | Register a project area and its specialist. |
 | `/steepy-apex:brainstorm` | Turn an idea into a spec. |
 | `/steepy-apex:plan` | Break a spec into implementation tasks. |
-| `/steepy-apex:implement` | Implement a spec or plan with tests. |
-| `/steepy-apex:review` | Verify the result against the spec. |
+| `/steepy-apex:implement` | Implement a spec or plan with tests. At Gear 3 it also runs a security review of the code and the dependencies. |
+| `/steepy-apex:review` | Verify the result against the spec and show the security review's findings. |
 | `/steepy-apex:loop-engineer` | Run an authorized, bounded autonomous loop. |
 
 Deterministic runners support Claude, Codex, and OpenCode; Pi and DeepSeek report `runner-unavailable`. `review`, inception checks, Gear-3 autopilot, and Gear-4 `loop-engineer` run on Linux and macOS only. Native hooks and model selection depend on the host; use `check` and `review` as explicit verification gates.
