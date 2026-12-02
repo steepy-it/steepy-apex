@@ -1592,6 +1592,8 @@ test('every reviewer prompt sets an explicit model tier (never a bare general-pu
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
     ['implement', 'security-review-prompt.md'],
+    ['security', 'area-researcher-prompt.md'],
+    ['security', 'area-verifier-prompt.md'],
     ['loop-engineer', 'loop-final-review-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1613,6 +1615,8 @@ test('reviewer prompts use abstract tiers only — no concrete model ids (single
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
     ['implement', 'security-review-prompt.md'],
+    ['security', 'area-researcher-prompt.md'],
+    ['security', 'area-verifier-prompt.md'],
     ['loop-engineer', 'loop-final-review-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1631,6 +1635,8 @@ test('the four non-loop prompt templates keep the D1 harness-neutral dispatch co
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
     ['implement', 'security-review-prompt.md'],
+    ['security', 'area-researcher-prompt.md'],
+    ['security', 'area-verifier-prompt.md'],
     ['discovery', 'explore-surface-prompt.md'],
   ];
   for (const [name, file] of prompts) {
