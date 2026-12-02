@@ -1685,7 +1685,7 @@ describe('dsh adapter (adapters/dsh/steepy-apex.js)', () => {
     assert.equal(second.state.commandRegistrations.length, skillNames.length);
   });
 
-  it('the systemPrompt service missing → no section, no throw, and the ten commands still register', () => {
+  it('the systemPrompt service missing → no section, no throw, and the eleven commands still register', () => {
     const { ctx, state } = makeDsh({ systemPrompt: false });
     assert.doesNotThrow(() => mod.apply(ctx));
     assert.deepEqual(state.sections, [], 'the gated callback never runs');

@@ -222,7 +222,7 @@ function registerCommands(scoped) {
 // can only be TOLD which tool call to make; this tool is that call. `skill` is
 // validated against the closed SKILL_NAMES allowlist by EXACT MATCH before any
 // filesystem access (GC7) — a non-string, empty string, unknown name, or a
-// traversal attempt is rejected with a message naming the ten valid values,
+// traversal attempt is rejected with a message naming the eleven valid values,
 // and no path is ever built from the rejected input. Only once that match
 // succeeds is the path composed, from the ALLOWLISTED constant, never from a
 // normalized/resolved form of the input:
@@ -310,7 +310,7 @@ function registerSkillTool(scoped) {
 //     in the same teardown that removes the registrations themselves.
 //
 // The lifetime scoping is the load-bearing half. A host reload disposes this
-// fiber's effects first — tearing down the ten commands and the bootstrap
+// fiber's effects first — tearing down the eleven commands and the bootstrap
 // section — and then re-invokes `apply()` with the SAME ctx object. A guard that
 // outlived its own registrations would short-circuit that second call and leave
 // the adapter silently dead for the rest of the session: no block, no commands,
