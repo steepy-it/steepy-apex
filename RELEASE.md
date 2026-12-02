@@ -52,7 +52,7 @@ Use a fresh checkout and install the local marketplace:
 ```
 
 For direct development loading, use `claude --plugin-dir .` and `/reload-plugins`.
-Confirm all ten commands:
+Confirm all eleven commands:
 
 ```text
 /steepy-apex:inception
@@ -65,6 +65,7 @@ Confirm all ten commands:
 /steepy-apex:review
 /steepy-apex:discovery
 /steepy-apex:loop-engineer
+/steepy-apex:security
 ```
 
 In an empty temporary repository with a working test command:

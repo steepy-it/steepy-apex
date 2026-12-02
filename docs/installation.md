@@ -139,6 +139,9 @@ run `inception` first; see the [inception guide](inception.md).
 Every other skill follows the same pattern, for example `/steepy-apex:brainstorm`, `$brainstorm`,
 `/steepy-apex-brainstorm`, `/skill:brainstorm`, or `skill: "brainstorm"`.
 
+To audit security on demand, run `/steepy-apex:security`, `$security`, `/steepy-apex-security`,
+`/skill:security`, or `skill: "security"`; add a path to audit one folder.
+
 A successful `init` creates `.apex/_INDEX.md`, project instructions, and the local
 `.apex/work/` area. `check` should report a coherent hub. See [workflow](workflow.md)
 for subsequent tasks and [architecture](architecture.md) for command effects, hooks,

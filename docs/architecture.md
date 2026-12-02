@@ -14,7 +14,7 @@ steepy-apex/
 ├── .codex-plugin/       # Codex plugin.json (skills, hooks, interface)
 ├── .agents/plugins/     # marketplace.json — the repo as a Codex marketplace root
 ├── adapters/            # OpenCode plugin + Pi extension + dsh (DeepSeek Harness) plugin (thin, zero-dep wiring)
-├── skills/              # the 10 skills — the canonical, harness-neutral core
+├── skills/              # the 11 skills — the canonical, harness-neutral core
 ├── scripts/             # Node executables the skills and hooks invoke
 ├── templates/           # the markdown the scaffolders render into a repo
 ├── hooks/               # hooks.json (Claude) + hooks-codex.json — Stop-hook wiring
@@ -362,6 +362,7 @@ Filesystem reads–writes–subprocesses–temporary state–providers/network v
 | Release evidence validation | Reads package inputs, invokes `npm pack --dry-run` and Git, and uses an OS temporary cache; it never invokes a provider. |
 | Model mapping verification | Its injected inputs support an offline test path; live mode invokes the OpenCode catalog and fetches provider provenance. |
 | Inception | Writes `.apex/inception/` and the application's files; runs the approved tools (installs, generators, builds, tests); may reach official sources and package registries; remote operations only after explicit authorization. |
+| Security audit | Reads the hub and tracked files; writes only `.apex/work/security/<run>/` and, when missing, `.apex/work/.gitignore`; runs the dependency scanners, which reach osv.dev or the package registry; dispatches researcher and verifier subagents on the current harness, one at a time; never edits, stages or commits code. |
 | Installation and native canaries | Host installation, authenticated sessions, and a genuine canary may use host caches, credentials, subprocesses, and network according to the host. |
 
 Inception effect ownership stays with the coordinator: children can research or edit assigned bootstrap source, but request installs/generators/migrations/remote operations rather than executing them. The state helper owns descriptor mutation and short scaffold-lease publications; schema and snapshot modules never execute application commands. The collector is the single approved-check execution boundary, with registered identity, sealed separate streams, and no command replay during recovery. Governance receipts certify exact init outputs only, preserving the completed run and unmanaged application bytes. These are cooperative writer guarantees, not an adversarial local-filesystem security claim.
