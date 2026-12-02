@@ -78,9 +78,9 @@ test('standards carry the inception pointers', () => {
   assert.match(scripts, /`\.apex\/inception` receives the same exclusion as `\.apex\/work`/);
   assert.match(scripts, /exits 0 \(coherent\/no-hub\/pre-hub inception run\)/);
   assert.match(templates, /Inception renders no template and nothing renders into `\.apex\/inception\/`/);
-  assert.match(tests, /ten-skill/);
-  assert.doesNotMatch(tests, /nine-skill/);
-  assert.match(conventions, /the ten skills in `skills\/`/);
+  assert.match(tests, /eleven-skill/);
+  assert.doesNotMatch(tests, /\bten-skill/);
+  assert.match(conventions, /the eleven skills in `skills\/`/);
 });
 
 test('GC8: budgeted standards stay within 150 lines', () => {

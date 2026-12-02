@@ -131,7 +131,7 @@
 - **Chain skill / Standalone skill** — the two skill families: the chain — five
   (brainstorm → plan → implement → review, plus `loop-engineer` for gear 4) —
   gear-aware, checklist-carrying, vs the standalone hub-aware skills (`init`,
-  `new-surface`, `check`, `discovery`). `inception` is a pre-hub skill outside both
+  `new-surface`, `check`, `discovery`, `security`). `inception` is a pre-hub skill outside both
   families.
 - **Inception run** — one pre-hub, resumable run of the `inception` skill that turns a
   greenfield idea into a minimal, verified, runnable application (approved project
@@ -294,3 +294,6 @@
   dependency scan, and its report feeds the review phase.
 - **Dependency scan** — the deterministic step that runs osv-scanner or the ecosystem's native
   audit and writes `dependency-scan.md`; a unit no tool could check is reported `not verified`.
+- **Security audit** — the on-demand whole-project check run by the `security` command; it splits
+  the project into hub areas, verifies every finding and writes a report under
+  `.apex/work/security/`. Different from the gear-3 **Security review**.

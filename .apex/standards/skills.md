@@ -4,11 +4,11 @@
 
 ## Scope
 - Owns: slash-command `SKILL.md` files, their step files, and co-located prompts under `skills/`, including implementer,
-  task/final reviewer, security reviewer (`security-review-prompt.md`), discovery explorer, and `skills/loop-engineer/loop-implementer-prompt.md` plus
+  task/final reviewer, security reviewer (`security-review-prompt.md`), security audit researcher and verifier (`skills/security/area-researcher-prompt.md`, `skills/security/area-verifier-prompt.md`), discovery explorer, and `skills/loop-engineer/loop-implementer-prompt.md` plus
   `skills/loop-engineer/loop-final-review-prompt.md`. The five chain skills
   short-circuit Gear 2 through brainstorm → implement, run Gear 3 through brainstorm → plan →
   implement → review, and assign Gear 4 to `loop-engineer`; standalone hub-aware skills are `init`,
-  `new-surface`, `check`, and additive/re-runnable `discovery`; `inception` is pre-hub (conventions.md → "Inception (pre-hub)"). Chain skills carry gear-0, a checklist,
+  `new-surface`, `check`, additive/re-runnable `discovery`, and on-demand `security`; `inception` is pre-hub (conventions.md → "Inception (pre-hub)"). Chain skills carry gear-0, a checklist,
   and the locked Model Selection block; `discovery` has its own prose dispatch policy; inception research and bootstrap delegate when available, one persisted unit at a time; `security` dispatches one area researcher and one area verifier at a time, only when the user runs it; the other standalone skills do not dispatch.
 - Does NOT own: the engine scripts they call (→ `scripts`) or the markdown templates they copy
   (→ `templates`).

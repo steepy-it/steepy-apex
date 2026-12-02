@@ -884,3 +884,17 @@ test('hub states the on-demand security dispatch rule', () => {
     /`security` dispatches one area researcher and one area verifier at a time, only when the user runs it/,
   );
 });
+
+test('hub names the security audit term and lists security as a standalone skill', () => {
+  const glossary = readStable('.apex', 'glossary.md');
+  const entry = glossary.match(/- \*\*Security audit\*\*[\s\S]*?(?=\n- \*\*|\n#|$)/);
+  assert.ok(entry, 'glossary has a Security audit entry');
+  assert.match(entry[0], /on-demand/);
+  assert.match(entry[0], /`security`/);
+  assert.match(entry[0], /`\.apex\/work\/security\/`/);
+  assert.match(glossary, /standalone hub-aware skills \(`init`,\s+`new-surface`, `check`, `discovery`, `security`\)/);
+  assert.match(
+    readStable('.apex', 'standards', 'skills.md'),
+    /`init`,\s+`new-surface`, `check`, additive\/re-runnable `discovery`, and on-demand `security`/,
+  );
+});
