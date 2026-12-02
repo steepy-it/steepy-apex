@@ -19,7 +19,7 @@ the checklist's reference links explicit. Historical observations do not certify
 
 ## Native evidence boundary
 
-Hermetic fake-harness cases may prove parser, redaction, identity, and false-PASS rejection behavior. They cannot prove a loaded plugin, a skill invocation, generated bootstrap use, or native specialist behavior. Structural locks must keep the ten-skill, five-harness inventory current and keep Pi/DSH out of invented Steepy headless support; release evidence records those capabilities only after the reproducible native protocol.
+Hermetic fake-harness cases may prove parser, redaction, identity, and false-PASS rejection behavior. They cannot prove a loaded plugin, a skill invocation, generated bootstrap use, or native specialist behavior. Structural locks must keep the eleven-skill, five-harness inventory current and keep Pi/DSH out of invented Steepy headless support; release evidence records those capabilities only after the reproducible native protocol.
 
 ## Conventions
 - `node --test` with the built-in runner; no third-party framework.
@@ -28,7 +28,7 @@ Hermetic fake-harness cases may prove parser, redaction, identity, and false-PAS
 - At least one suite per engine script (the floor); fixtures under `tests/fixtures`. Extra suites
   exist for cross-script integration (`e2e-smoke`), the live-hub dogfood check (`dogfood-hub`),
   and doc/config content-locks (`workflow-skills`, `release-metadata`, `git-policy`,
-  `discovery-skill`, `skill-layout`); they read split skills through `tests/support/skills.mjs`. `docs-links` checks every relative link, heading anchor, and own-repository URL in the root Markdown files and `docs/**`; locks on the user guides in `docs/` assert a user-facing fact or link, while internal protocol wording is locked in `docs/architecture.md` or the standards.
+  `discovery-skill`, `security-skill`, `skill-layout`); they read split skills through `tests/support/skills.mjs`. `docs-links` checks every relative link, heading anchor, and own-repository URL in the root Markdown files and `docs/**`; locks on the user guides in `docs/` assert a user-facing fact or link, while internal protocol wording is locked in `docs/architecture.md` or the standards.
 - Release-gate coverage is split deliberately: `validate-release-evidence` exercises strict
   synthetic records, exact shipped-input identity and evidence-only exclusions, freshness,
   capabilities, digests, and incomplete-bump refusal; `release-workflow`, `git-policy`,

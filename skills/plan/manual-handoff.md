@@ -16,14 +16,14 @@ plan has required `spec`, `onDemand: none`; Gear-2 direct implement has required
 `onDemand: none`; plan-backed implement has required `plan`, on-demand `source-spec`; either
 implement alternative additionally authorizes exact `progress-ledger` and `task-results` on demand
 when resuming;
-regular Gear-3 `review` has required `criteria`, `task-results`, and `branch-diff`, `onDemand: none`;
+regular Gear-3 `review` has required `criteria`, `task-results`, `branch-diff` and `security-review`, `onDemand: none`;
 fresh `loop-engineer` has required `goal`, `onDemand: none`; resume may additionally authorize exact
 `loop-ledger` on demand; Gear-4 `review` has required `goal` and `loop-ledger`, `onDemand: none`.
 Thus Gear-2 brainstorm → implement maps `spec`; brainstorm → plan maps `spec`; plan → implement
-maps `plan`, `source-spec`; Gear-3 implement → review maps `criteria`, `task-results`, `branch-diff`;
-loop-engineer → review maps `goal`, `loop-ledger`. The two implement role alternatives and the two
-review role alternatives are mutually exclusive: never merge or infer them. A role occurs only in
-its mapped phase, alternative, and list.
+maps `plan`, `source-spec`; Gear-3 implement → review maps `criteria`, `task-results`, `branch-diff`,
+`security-review`; loop-engineer → review maps `goal`, `loop-ledger`. The two implement role
+alternatives and the two review role alternatives are mutually exclusive: never merge or infer them.
+A role occurs only in its mapped phase, alternative, and list.
 
 Validate literally before any work-artifact read. Reject duplicate keys, unknown keys, unknown roles,
 missing keys, a wrong `next`, and unsafe paths: absolute paths, `..` segments, globs, or anything
@@ -54,8 +54,9 @@ ignored by recovery and are available only under explicit user audit scope.
 
 These are exact resume capabilities, not paths inferred from provenance. The input retains its
 normal required role; the output role is added to `onDemand`, as are any existing on-demand companions.
-Regular review retains its required criteria and branch diff. Plan resume adds `onDemand.output-plan`;
-regular Gear-3 review resume adds `onDemand.review-report`. Fresh forms above are unchanged.
+Regular review retains its required criteria, branch diff and security review. Plan resume adds
+`onDemand.output-plan`; regular Gear-3 review resume adds `onDemand.review-report`. Fresh forms
+above are unchanged.
 Gear-4 controller/ledger handling is excluded from this model-based pair repair.
 
 | Route | Input role | Output role | Companion roles | Input phase | Output phase | Output next |
@@ -64,7 +65,7 @@ Gear-4 controller/ledger handling is excluded from this model-based pair repair.
 | implement-2-direct | spec | task-results | progress-ledger | brainstorm | implement | none |
 | implement-2-plan | plan | task-results | source-spec,progress-ledger | plan | implement | none |
 | implement-3 | plan | task-results | source-spec,progress-ledger | plan | implement | review |
-| review-3 | task-results | review-report | criteria,branch-diff | implement | review | none |
+| review-3 | task-results | review-report | criteria,branch-diff,security-review | implement | review | none |
 
 ### Publication interruption prefixes
 

@@ -1,4 +1,4 @@
-# implement — Steps 3–4: task loop and whole-branch review
+# implement — Steps 3–4: task loop, security review and whole-branch review
 
 ### Step 3 — Per-task loop (sequential; one implementer in flight)
 
@@ -53,8 +53,10 @@ update `task-N-report.md`. Each task reviewer writes findings and evidence to `t
 fix consumer. The whole-branch reviewer writes `final-review.md`; on issues it writes the complete set
 to `final-review-issues.md`. A final-review fix receives that authoritative issue artifact through a
 task-local fix manifest for the selected owning task, then the controller regenerates the aggregate
-diff and re-reviews. Reports, findings, evidence, questions, concern prose, test output, and diffs never
-live only in a child response.
+diff and re-reviews. The security reviewer writes `security-review.md` and, on issues,
+`security-review-issues.md`; a security fix receives that issue artifact through a task-local fix
+manifest for the responsible task. Reports, findings, evidence, questions, concern prose, test output,
+and diffs never live only in a child response.
 
 In manual drive, every child returns exactly four fields, in this exact order and with no bullets:
 
@@ -78,12 +80,12 @@ its action status requires the next decision; otherwise it passes the artifact r
 the next consumer. The ledger and task-result index record only the compact outcome and artifact reference,
 never full detail.
 
-In Gear-3 autopilot, before every task or whole-branch reviewer dispatch, read and follow
+In Gear-3 autopilot, before every task, security or whole-branch reviewer dispatch, read and follow
 `reviewer-recovery.md`: establish the deterministic baseline and gate even a valid response.
 In autopilot, reviewers return exactly status, artifact, signals; a `changed-paths` field is malformed;
 the gate derives no source changes only after independent unchanged-state verification. An accepted APPROVED
 receipt plus independently unchanged code is required before marking complete; a report alone is
-insufficient. Bind task/final receipt references in the result index per `reviewer-recovery.md`;
+insufficient. Bind task, security and final receipt references in the result index per `reviewer-recovery.md`;
 the conductor verifies them independently before accepting implement DONE. Preserve existing
 implementation, fixes, completed tasks, and prior attempt evidence.
 
@@ -96,20 +98,55 @@ bounded receipt facts; manual drive uses four-field envelopes. Durable
 `task-result-index.md` plus aggregate branch diff remains reachable to the final reviewer. No artifact body
 returns to or accumulates in the parent, and no prior task's body is copied into a later prompt.
 
-### Step 4 — Whole-branch review
+### Step 4 — Security review and whole-branch review
 
-**Gear 3 only** — skip in gears 1–2.
+**Gear 3 only** — skip in gears 1–2. Run these items in order.
 
-After the last task, capture the aggregate branch change at `.apex/work/tasks/<plan-basename>/branch-diff.txt`
-as the unmodified aggregate `git diff` and materialize the criteria-only `success-criteria.md` artifact:
-give it canonical `Source`/`Heading` attribution (the repository-relative spec path and the exact source heading), then copy the approved success-criteria
-content from that heading verbatim, including every criterion ID and no unrelated sections — the same
-source bytes must produce the same artifact bytes. Both serve this whole-branch review.
-Dispatch a fresh reviewer subagent using `final-review-prompt.md` over the full implement diff (all tasks)
-and the criteria-only artifact. In autopilot (`drive: autopilot`), create and validate the final-review
-manifest per `autopilot-protocol.md`. In manual drive, pass those same inputs directly
-and record the no-manifest degradation. If your harness has no task tool, perform this whole-branch review
-yourself in a fresh dedicated pass over the same inputs, stating the degradation in the ledger. Fix any
-**Issues Found** with one fix dispatch carrying the complete list from `final-review-issues.md` (inline:
-apply the fixes yourself), then regenerate the aggregate diff and re-review until **Status: Approved**,
-within the fix-round cap in `SKILL.md`.
+1. **Capture.** After the last task, capture the aggregate branch change at
+   `.apex/work/tasks/<plan-basename>/branch-diff.txt` as the unmodified aggregate `git diff` and
+   materialize the criteria-only `success-criteria.md` artifact: give it canonical `Source`/`Heading`
+   attribution (the repository-relative spec path and the exact source heading), then copy the approved
+   success-criteria content from that heading verbatim, including every criterion ID and no unrelated
+   sections — the same source bytes must produce the same artifact bytes. Both serve the reviews below.
+2. **Dependency scan.** Run:
+
+   ```sh
+   node <engine-root>/scripts/dependency-scan.mjs scan --repo-root . --base <branch-base> --output .apex/work/tasks/<plan-basename>/dependency-scan.md
+   ```
+
+   `<branch-base>` is the commit `branch-diff.txt` was taken against. Exit 1 (or 2 on a usage error)
+   stops the run like any deterministic gate. Pass on only the receipt; never read the scan artifact
+   into the orchestrator.
+3. **Unverified ecosystems (manual drive only).** If the receipt's `unverified` list names an
+   ecosystem that the source spec's `- **Unverified ecosystems accepted:**` line does not, ask once:
+   install and recheck, proceed without, or stop. To compare, read only that line from the on-demand
+   `source-spec` and record the reason in the ledger; an absent line means `none`. On proceed, append
+   `Security review: unverified ecosystems accepted: <list>` to the ledger. On a rerun, an ecosystem
+   already named in a `Security review: unverified ecosystems accepted:` ledger line counts as
+   accepted; any other still triggers the question. Never install a tool yourself unless the user
+   explicitly asks. Autopilot asks nothing.
+4. **Security review.** Dispatch a fresh reviewer subagent using `security-review-prompt.md` at
+   `most-capable`. In autopilot (`drive: autopilot`), create and validate
+   `context/security-review-<iteration>.json` per `autopilot-protocol.md`. In manual drive, pass the
+   diff, the scan and `.apex/security.md` (when present) directly and record the no-manifest
+   degradation. If your harness has no task tool, perform this review yourself in a fresh dedicated
+   pass over the same inputs, stating the degradation in the ledger.
+5. **Security fix loop.** On **Issues Found**, make one fix dispatch carrying `security-review-issues.md`
+   through the responsible task's fix manifest (inline: apply the fixes yourself). Then refresh any task
+   approval the fix made obsolete, recapture the diff, rerun the scan and re-review until **Status: Approved**,
+   within the fix-round cap in `SKILL.md`.
+6. **Whole-branch review.** On security approval, recapture the aggregate diff and dispatch a fresh
+   reviewer subagent using `final-review-prompt.md` over the full implement diff (all tasks) and the
+   criteria-only artifact. In autopilot, create and validate the final-review manifest per
+   `autopilot-protocol.md`. In manual drive, pass those same inputs directly and record the no-manifest
+   degradation. If your harness has no task tool, perform this whole-branch review yourself in a fresh
+   dedicated pass over the same inputs, stating the degradation in the ledger. Fix any **Issues Found**
+   with one fix dispatch carrying the complete list from `final-review-issues.md` (inline: apply the
+   fixes yourself), then regenerate the aggregate diff and re-review until **Status: Approved**,
+   within the fix-round cap in `SKILL.md`.
+7. **Security after a final fix.** After a `final-review` fix and before the final re-review: when the
+   fix changes a dependency manifest or lockfile, or touches code in a checklist category of
+   `security-review-prompt.md`, rerun items 1–5 and append
+   `Security review: rerun after final fix round <R> (<reason>)` to the ledger; otherwise append
+   `Security review: kept after final fix round <R> (<reason>)`. A rerun is not a fix round; its own
+   fixes count against the security cap.

@@ -211,8 +211,11 @@ test('chain skills: byte-identical canonical manual handoff contract', () => {
     'active harness',
   ]) assert.ok(block.includes(phrase), `manual block must contain ${phrase}`);
   assert.match(block, /fails closed\s+without discovery/);
-  assert.match(block, /Gear-3 implement → review\s+maps `criteria`, `task-results`, `branch-diff`/);
+  assert.match(block, /Gear-3 implement → review\s+maps `criteria`, `task-results`, `branch-diff`,\s+`security-review`;/);
   assert.match(block, /No child inherits general\s+`\.apex\/work\/\*\*` access/);
+  assert.match(block, /Regular review retains its required criteria, branch diff and security review\./);
+  assert.doesNotMatch(block, /Security decisions/,
+    'the security-decisions bound-content rule belongs to review finish.md, not the shared block');
 });
 
 test('chain skills: canonical workflow-header phase identity includes the Gear-4 goal contract', () => {
@@ -243,7 +246,7 @@ test('chain skills: every declared transition emits exactly the destination acce
     ['plan', [['spec']]],
     ['implement', [['spec'], ['plan', 'source-spec']]],
     ['review', [
-      ['branch-diff', 'criteria', 'task-results'],
+      ['branch-diff', 'criteria', 'security-review', 'task-results'],
       ['goal', 'loop-ledger'],
     ]],
   ]);
@@ -251,7 +254,7 @@ test('chain skills: every declared transition emits exactly the destination acce
     ['Gear-2 brainstorm → implement', 'implement', ['spec']],
     ['brainstorm → plan', 'plan', ['spec']],
     ['plan → implement', 'implement', ['plan', 'source-spec']],
-    ['Gear-3 implement → review', 'review', ['branch-diff', 'criteria', 'task-results']],
+    ['Gear-3 implement → review', 'review', ['branch-diff', 'criteria', 'security-review', 'task-results']],
     ['loop-engineer → review', 'review', ['goal', 'loop-ledger']],
   ];
   for (const [transition, destination, emitted] of transitions) {
@@ -264,7 +267,7 @@ test('chain skills: every declared transition emits exactly the destination acce
       `${transition} must equal one mutually exclusive destination role alternative`
     );
   }
-  assert.match(block, /regular Gear-3 `review` has required `criteria`, `task-results`, and `branch-diff`, `onDemand: none`/);
+  assert.match(block, /regular Gear-3 `review` has required `criteria`, `task-results`, `branch-diff` and `security-review`, `onDemand: none`/);
   assert.match(block, /Gear-4 `review` has required `goal` and `loop-ledger`, `onDemand: none`/);
   assert.match(block, /fresh `loop-engineer` has required `goal`, `onDemand: none`[\s\S]*resume[\s\S]*`loop-ledger` on demand/);
   assert.match(block, /mutually exclusive[\s\S]*never (?:merge|merged) or infer/i);
@@ -426,15 +429,17 @@ test('implement: the fix-round cap sits in the compaction-safe head and parks a 
   assert.match(cap, /In autopilot the user restarts by resuming the run: when a new\s+attempt finds the loop still parked — its latest parked line comes from an earlier attempt and no\s+restart line follows it — record the restart/,
     'a parked autopilot loop is restartable through a resume, once per park');
   assert.match(readFileSync(join(skillsDir, 'implement', 'autopilot-protocol.md'), 'utf8'),
-    /Both fix loops obey the fix-round cap in `SKILL\.md`;\s+a loop that reaches the cap ends with the correlated `BLOCKED` marker/,
+    /All three fix loops obey the fix-round cap in `SKILL\.md`;\s+a loop that reaches the cap ends with the correlated `BLOCKED` marker/,
     'the autopilot protocol, which takes precedence for its steps, must defer to the cap');
   assert.match(readFileSync(join(skillsDir, 'implement', 'autopilot-protocol.md'), 'utf8'),
     /A human restarts it by resuming the run/);
   assert.match(sectionBetween(head, '## Execution discipline', '## Checklist'), /fix loop parked by the fix-round cap/,
     'a parked fix loop must be one of the only reasons to stop mid-run');
+  assert.match(sectionBetween(head, '## Execution discipline', '## Checklist'), /the manual-drive unverified-ecosystem question \(Step 4\)/,
+    'the manual unverified-ecosystem question must be one of the only reasons to stop mid-run');
   const loop = skillText('implement');
-  assert.equal(loop.match(/re-review until \*\*Status: Approved\*\*,\s+within the fix-round cap in `SKILL\.md`/g)?.length, 2,
-    'both fix loops must point back to the cap');
+  assert.equal(loop.match(/re-review until \*\*Status: Approved\*\*,\s+within the fix-round cap in `SKILL\.md`/g)?.length, 3,
+    'the task, security and whole-branch fix loops must each point back to the cap');
 });
 
 test('implement: hands off to review with the exact minimal review capability', () => {
@@ -448,7 +453,7 @@ test('implement: hands off to review with the exact minimal review capability', 
     'Step 5 must require the handoff message to carry the input paths'
   );
   assert.doesNotMatch(step5, /required:\n\s+plan:/, 'review must not receive the full plan');
-  assert.match(step5, /required:\n\s+criteria: <criteria-path>\n\s+task-results: <task-result-index-path>\n\s+branch-diff: <branch-diff-path>\nonDemand: none/);
+  assert.match(step5, /required:\n\s+criteria: <criteria-path>\n\s+task-results: <task-result-index-path>\n\s+branch-diff: <branch-diff-path>\n\s+security-review: <security-review-path>\nonDemand: none/);
   assert.match(step5, /\.apex\/work\/tasks\/<plan-basename>\/task-result-index\.md/, 'handoff names the verified task-result-index path');
   assert.match(step5, /starts from those files, not from this conversation'?s memory/);
 });
@@ -546,13 +551,14 @@ test('Gear 2 terminates in implement after surface tests and validate-hub, witho
 test('implement: autopilot creates every task-role manifest with strict CLI args and deterministic paths before dispatch', () => {
   const text = readFileSync(join(skillsDir, 'implement', 'autopilot-protocol.md'), 'utf8');
   assert.match(text, /node <engine-root>\/scripts\/autopilot-context\.mjs/);
-  for (const role of ['implementer', 'task-reviewer', 'fix', 'final-review']) {
+  for (const role of ['implementer', 'task-reviewer', 'fix', 'security-review', 'final-review']) {
     assert.match(text, new RegExp(`--role ${role}\\b`), `must invoke the context CLI for ${role}`);
   }
   for (const path of [
     'task-N-implement.json',
     'task-N-review-<iteration>.json',
     'task-N-fix-<iteration>.json',
+    'security-review-<iteration>.json',
     'final-review-<iteration>.json',
   ]) {
     assert.ok(text.includes(path), `must define deterministic manifest path ${path}`);
@@ -613,7 +619,7 @@ test('implement: final review consumes a deterministic criteria-only artifact, n
 });
 
 test('implement: durable artifacts and exact four-field child envelopes keep detail off the parent context', () => {
-  const files = ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md'];
+  const files = ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md'];
   const texts = files.map((file) => skillFile('implement', file));
   const envelope = [
     'status: <enum>',
@@ -645,6 +651,7 @@ test('artifact-first child contracts share ordered fields while status domains a
     ['implementer-prompt.md', 'implementer'],
     ['task-reviewer-prompt.md', 'reviewer'],
     ['final-review-prompt.md', 'reviewer'],
+    ['security-review-prompt.md', 'reviewer'],
   ];
   const orderedFields = ['status', 'artifact', 'changed-paths', 'signals'];
   const envelopeShape = /^[ \t]*status: <[^\n]+>\n[ \t]*artifact: <[^\n]+>\n[ \t]*changed-paths: (?:<[^\n]+>|none)\n[ \t]*signals: <[^\n]+>$/m;
@@ -697,13 +704,13 @@ test('implement: multi-task parent state contains envelopes only while durable a
 });
 
 test('review: valid user-invocable skill, verifies bounded work artifacts and stable docs', () => {
-  checkSkill('review', ['task-results', 'branch-diff', 'validate-hub.mjs', 'testing-and-checklist.md']);
+  checkSkill('review', ['task-results', 'branch-diff', 'security-review', 'validate-hub.mjs', 'testing-and-checklist.md']);
 });
 
 test('review: verifies bounded local work artifacts and promotion of durable knowledge', () => {
   const text = skillText('review');
   assert.match(text, /manual[^]*criteria[^]*task-result[^]*diff/i);
-  assert.match(text, /Eagerly read exactly the accepted `criteria`, `task-results`, and\n`branch-diff` artifacts/);
+  assert.match(text, /Eagerly read exactly the accepted `criteria`, `task-results`,\s+`branch-diff` and\s+`security-review` artifacts/);
   assert.match(text, /stable routing inputs normally:[^]*`\.apex\/_INDEX\.md`[^]*`\.apex\/testing-and-checklist\.md`/);
   assert.match(text, /If the work changed a durable convention, standard, domain term, architecture decision, user-facing workflow, or README behavior, verify that the durable knowledge was promoted into stable versioned docs/);
   assert.match(text, /Specs and plans themselves are not sufficient evidence of durable documentation\./);
@@ -778,9 +785,9 @@ test('review: gains an autopilot branch — Step 0 BLOCKED note, Autopilot parag
   assert.match(autopilotSection, / — review — READY_FOR_PR — /, 'Autopilot paragraph must describe appending " — review — READY_FOR_PR — " to the status file');
   assert.match(autopilotSection, /autopilot-status\.md/, 'Autopilot paragraph must reference autopilot-status.md');
   assert.match(autopilotSection, /no version bump|no bump/i, 'Autopilot paragraph must state the run stops before any version bump');
-  assert.match(autopilotSection, /if every criterion is met and `validate-hub` is green, append\n`<ISO timestamp> — review — READY_FOR_PR/,
+  assert.match(autopilotSection, /if every criterion is met, `validate-hub` is green and the security review report records `Status: Approved`, append\n`<ISO timestamp> — review — READY_FOR_PR/,
     'READY_FOR_PR must be conditional where it is written');
-  assert.match(autopilotSection, /Otherwise — a criterion unmet or\s+`validate-hub` red — append the correlated `BLOCKED` marker/,
+  assert.match(autopilotSection, /Otherwise — a criterion unmet,\s+`validate-hub` red, or a security review report without `Status: Approved` — append the correlated `BLOCKED` marker/,
     'an unmet review must end BLOCKED in the file that writes the outcome');
 });
 
@@ -892,6 +899,36 @@ test('brainstorm: gear-3 spec gate is a human review, not a subagent', () => {
   assert.match(step7, /human/i, 'Step 7 must be a human review gate');
   assert.match(step7, /review it|review the (written )?spec/i, 'Step 7 must ask the user to review the written spec');
   assert.doesNotMatch(step7, /Dispatch a fresh/i, 'Step 7 must not dispatch a subagent reviewer');
+});
+
+test('brainstorm: Step 7 runs the dependency scan preflight on gear-3 approval, before READY and the drive-mode question', () => {
+  const text = skillText('brainstorm');
+  const step7 = sectionBetween(text, '### Step 7', '### Step 8');
+  const heading = '#### Dependency scan preflight (gear 3, on approval)';
+  assert.ok(step7.includes(heading), 'Step 7 must carry the dependency scan preflight subsection');
+  const preflight = sectionBetween(step7, heading, '#### Drive mode');
+  assert.ok(step7.indexOf(heading) < step7.indexOf('#### Drive mode'), 'the preflight must come before the drive-mode subsection');
+  assert.ok(step7.indexOf(heading) > step7.indexOf('status: READY'), 'the preflight subsection follows the approval text that publishes READY');
+  assert.match(step7, /before the spec is published `READY`/i, 'the preflight must run before the spec is published READY');
+  assert.match(preflight, /node <engine-root>\/scripts\/dependency-scan\.mjs preflight --repo-root \./, 'the preflight must run the engine script');
+  assert.match(preflight, /no scan and makes no network call/i, 'the preflight must state it scans nothing and uses no network');
+  assert.match(preflight, /`allCovered: true`[^\n]*ask nothing/i, 'full coverage must ask nothing');
+  assert.match(preflight, /osv-scanner first/i, 'suggestions must list osv-scanner first');
+  assert.match(preflight, /ask once/i, 'the choice is asked once');
+  assert.match(preflight, /\*\*install and recheck\*\*/, 'install and recheck must be a choice');
+  assert.match(preflight, /\*\*proceed without\*\*/, 'proceed without must be a choice');
+  assert.match(preflight, /\*\*stop\*\*[^\n]*`DRAFT`/, 'stop must leave the spec DRAFT');
+  assert.match(preflight, /explicit request/i, 'a suggested command runs only on the explicit user request');
+  assert.match(preflight, /rerun the preflight/i, 'install and recheck must rerun the preflight');
+  assert.match(preflight, /## Dependency scan preflight/, 'proceed without must record a spec section');
+  assert.ok(preflight.includes('- **Unverified ecosystems accepted:** <comma-separated ecosystem names>'),
+    'the accepted-ecosystems line must keep the exact wording implement reads');
+  assert.match(preflight, /never remembered across runs/i, 'the choice must not be remembered across runs');
+  assert.match(preflight, /never installs anything on its own/i, 'steepy-apex must never install on its own');
+  assert.match(step7, /preflight belongs to the gear-3 approval, not to the drive choice/i, 'the preflight must stay out of the drive choice');
+  const checklist = sectionBetween(skillText('brainstorm'), '## Checklist', '## Procedure');
+  assert.match(checklist, /review the written spec, then run the dependency scan preflight, then choose drive mode/i,
+    'checklist item 7 must order review, preflight, drive mode');
 });
 
 test('brainstorm: Step 7 offers the drive-mode choice — manual default, autopilot launches the conductor', () => {
@@ -1124,7 +1161,7 @@ test('review: autopilot manifest and manual capability inventories are authorita
   const manualBranch = step0.match(/\*\*Manual\/no-manifest[^]*?(?=\n\n|\n- \*\*)/)?.[0];
   assert.ok(manualBranch, 'review Step 0 must preserve a local manual/no-manifest branch');
   assert.match(manualBranch, /manual handoff/i);
-  assert.match(manualBranch, /criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(manualBranch, /criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
 
   const step1 = sectionBetween(text, '### Step 1', '### Step 2');
   for (const inventory of [
@@ -1139,7 +1176,7 @@ test('review: autopilot manifest and manual capability inventories are authorita
   assert.match(step1, /exclude[^.]*per-task transcripts[^.]*conversations/i,
     'review must exclude per-task transcripts and conversations');
   assert.match(step1, /Manual drive/i, 'Step 1 must explicitly define manual review loading');
-  assert.match(step1, /Eagerly read exactly[^]*criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(step1, /Eagerly read exactly[^]*criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
   assert.match(step1, /each required modular core[^.]*mini-routing table/i,
     'manifest-backed review must inspect every required modular core mini-routing table');
   assert.match(step1, /required\s+criteria[^.]*task(?:\/result|-result) index[^.]*branch diff/i,
@@ -1159,7 +1196,7 @@ test('review: autopilot manifest and manual capability inventories are authorita
   const checklist = sectionBetween(text, '## Checklist', '## Procedure');
   const regularChecklist = checklist.replace(/\(gear 4:[^)]*\)/giu, '');
   assert.match(checklist,
-    /manual[^\n]*criteria[^\n]*task-result index[^\n]*branch diff[^\n]*stable routed inputs/i,
+    /manual[^\n]*criteria[^\n]*task-result index[^\n]*branch diff \+ security review report \+ stable routed inputs/i,
     'regular manual review must name its exact bounded inventory');
   assert.match(checklist, /gear 4[^\n]*goal contract[^\n]*loop ledger/i,
     'the mutually exclusive Gear-4 inventory must remain explicit');
@@ -1554,6 +1591,9 @@ test('every reviewer prompt sets an explicit model tier (never a bare general-pu
   const prompts = [
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
+    ['implement', 'security-review-prompt.md'],
+    ['security', 'area-researcher-prompt.md'],
+    ['security', 'area-verifier-prompt.md'],
     ['loop-engineer', 'loop-final-review-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1574,6 +1614,9 @@ test('reviewer prompts use abstract tiers only — no concrete model ids (single
   const prompts = [
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
+    ['implement', 'security-review-prompt.md'],
+    ['security', 'area-researcher-prompt.md'],
+    ['security', 'area-verifier-prompt.md'],
     ['loop-engineer', 'loop-final-review-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1591,6 +1634,9 @@ test('the four non-loop prompt templates keep the D1 harness-neutral dispatch co
     ['implement', 'implementer-prompt.md'],
     ['implement', 'task-reviewer-prompt.md'],
     ['implement', 'final-review-prompt.md'],
+    ['implement', 'security-review-prompt.md'],
+    ['security', 'area-researcher-prompt.md'],
+    ['security', 'area-verifier-prompt.md'],
     ['discovery', 'explore-surface-prompt.md'],
   ];
   for (const [name, file] of prompts) {
@@ -1710,7 +1756,7 @@ test('manual publication contract covers each exact resume capability and every 
     ['implement-2-direct', 'spec', 'task-results', 'progress-ledger', 'brainstorm', 'implement', 'none'],
     ['implement-2-plan', 'plan', 'task-results', 'source-spec,progress-ledger', 'plan', 'implement', 'none'],
     ['implement-3', 'plan', 'task-results', 'source-spec,progress-ledger', 'plan', 'implement', 'review'],
-    ['review-3', 'task-results', 'review-report', 'criteria,branch-diff', 'implement', 'review', 'none'],
+    ['review-3', 'task-results', 'review-report', 'criteria,branch-diff,security-review', 'implement', 'review', 'none'],
   ];
   const allowed = new Map([
     ['READY/absent', 'fresh-create'], ['READY/DRAFT', 'resume-work'],
@@ -2045,10 +2091,10 @@ test('review: manual entry is capability-bounded and fails closed without artifa
   const text = skillText('review');
   const step0 = sectionBetween(text, '### Step 0', '### Ceremony');
   const step1 = sectionBetween(text, '### Step 1', '### Step 2');
-  assert.match(step0, /manual handoff[^]*accepts exactly[^]*criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(step0, /manual handoff[^]*accepts exactly[^]*criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
   assert.match(step0, /pathless recovery[^]*(?:headers only|header-only)[^]*task-result index(?:es)?[^]*require[^]*selection/i);
   assert.match(step0, /explicit[^]*(?:malformed|stale|failure)[^]*never[^]*fall(?:s)? back/i);
-  assert.match(step1, /eagerly read[^]*exactly[^]*criteria[^]*task-results[^]*branch-diff/i);
+  assert.match(step1, /eagerly read[^]*exactly[^]*criteria[^]*task-results[^]*branch-diff[^]*security-review/i);
   assert.doesNotMatch(step1, /Identify the spec under review|most recent dated/);
   assert.match(step1, /Never locate or read the spec, plan, progress ledger/i);
   assert.match(step1, /task briefs/);
@@ -2191,8 +2237,8 @@ test('plan: ceremony scales by gear, Step 6 human gate gated to gear 3', () => {
 test('implement: ceremony scales by gear, task + whole-branch reviewers gated to gear 3, refuses gear-3 entry with no upstream artifact', () => {
   const text = skillText('implement');
   assert.match(text, /Gear 1[\s\S]{0,300}not an implement entry/i, 'gear 1 is not an implement entry point');
-  assert.match(text, /Gear 2[\s\S]{0,400}skip the\s+Step 3\.4 task reviewer and the Step 4 whole-branch review/i,
-    'gear 2 must skip both the Step 3.4 task reviewer and the Step 4 whole-branch review');
+  assert.match(text, /Gear 2[\s\S]{0,400}skip the\s+Step 3\.4 task reviewer and the Step 4 security and\s+whole-branch reviews/i,
+    'gear 2 must skip the Step 3.4 task reviewer and the Step 4 security and whole-branch reviews');
   assert.match(text, /Gear-3 refuse rule[\s\S]{0,300}refuse[\s\S]{0,200}upstream workflow chain/i,
     'gear-3 entry with no upstream artifact must be refused and bounced to the upstream workflow chain');
   const step3 = sectionBetween(text, '### Step 3', '### Step 4');
@@ -2346,8 +2392,8 @@ test('review: inline evidence capture and in-session judgement are locked across
   assert.doesNotMatch(ceremony, /dispatch[^.]*collector/i);
 });
 
-test('standalone skills (init, check, new-surface, discovery) are harness-neutral — Engine-root block, no Claude-only slash/env syntax', () => {
-  for (const name of ['init', 'check', 'new-surface', 'discovery']) {
+test('standalone skills (init, check, new-surface, discovery, security) are harness-neutral — Engine-root block, no Claude-only slash/env syntax', () => {
+  for (const name of ['init', 'check', 'new-surface', 'discovery', 'security']) {
     const text = skillText(name);
     const engineRootBlock =
       `> **Engine root:** this skill's base directory is \`<engine-root>/skills/${name}/\`; engine\n` +
@@ -2588,7 +2634,7 @@ test('reviewer recovery ships only the v2 schema and has no response-only correc
   assert.equal(schema.additionalProperties, false);
   assert.deepEqual(schema.required, ['status', 'artifact', 'signals']);
   for (const file of ['SKILL.md', 'autopilot-protocol.md']) assert.match(skillFile('implement', file), /reviewer-recovery\.md/);
-  for (const file of ['task-reviewer-prompt.md', 'final-review-prompt.md']) {
+  for (const file of ['task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md']) {
     const prompt = skillFile('implement', file);
     assert.doesNotMatch(prompt, /changed-paths: <comma/);
     assert.match(prompt, /artifacts is required and excluded from `changed-paths`/);
@@ -2619,7 +2665,7 @@ test('receipt protocol selects semantic transport and records exact restart capa
 });
 
 test('autopilot prompts specify only status, artifact, signals; manual drive keeps four fields', () => {
-  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md']) {
+  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md']) {
     const text = skillFile('implement', file);
     assert.match(text, /status[^]*artifact[^]*signals/);
     assert.match(text, /changed-paths:/, 'manual-drive grammar remains documented');
@@ -2648,7 +2694,7 @@ test('autopilot sections carry no four-field example and mixed files label manua
   const review = skillText('review');
   assert.doesNotMatch(sectionBetween(review, '**Autopilot preflight:**', '**Manual/no-manifest:**'), /legacy|protocol 1/i);
   const field = /^\s*(?:status|artifact|changed-paths|signals): /;
-  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md']) {
+  for (const file of ['SKILL.md', 'implementer-prompt.md', 'task-reviewer-prompt.md', 'final-review-prompt.md', 'security-review-prompt.md']) {
     const lines = skillFile('implement', file).split('\n');
     const where = (i) => (file === 'SKILL.md' ? skillLine('implement', i) : `${file}:${i + 1}`);
     const fourField = [], threeField = [];
@@ -2665,4 +2711,281 @@ test('autopilot sections carry no four-field example and mixed files label manua
     if (file !== 'SKILL.md') assert.ok(threeField.length > 0, `${file} shows the three-field autopilot shape`);
     for (const i of threeField) assert.ok(i > fourField[0], `${where(i)} autopilot example must follow the first manual block`);
   }
+});
+
+test('security review prompt locks the dispatch, contracts, checklist, scan rules and report', () => {
+  const path = join(skillsDir, 'implement', 'security-review-prompt.md');
+  assert.ok(existsSync(path), 'implement must ship security-review-prompt.md');
+  const text = readFileSync(path, 'utf8');
+  assert.match(text, /^\s*model: most-capable\b/m);
+  assert.doesNotMatch(text, /\b(haiku|sonnet|opus)\b/);
+  assert.match(text, /^Subagent \(reviewer\):/m);
+  assert.match(text, /description: "Security review of the branch"/);
+  for (const placeholder of ['MANIFEST_FILE', 'BRANCH_DIFF', 'DEPENDENCY_SCAN', 'SECURITY_RULES', 'SECURITY_REVIEW_FILE', 'SECURITY_ISSUE_FILE']) {
+    assert.ok(text.includes(`[${placeholder}]`), `placeholder [${placeholder}]`);
+  }
+  assert.match(text, /after the dependency scan[^]*before[^]*`final-review`/i);
+  assert.match(text, /harness provides a task\/subagent tool/i);
+  assert.match(text, /degradation/i);
+  assert.match(text, /autopilot[^]*status, artifact, signals[^]*`changed-paths`[^\n]*malformed/i);
+  assert.match(text, /Manual-drive response:\n\s*status: <enum>\n\s*artifact: <[^\n]*>\n\s*changed-paths: none\n\s*signals: /);
+  assert.match(text, /Autopilot response:\n\s*status: <enum>\n\s*artifact: <[^\n]*>\n\s*signals: /);
+  assert.match(text, /APPROVED \| ISSUES_FOUND \| BLOCKED \| NEEDS_CONTEXT/);
+  assert.match(text, /never preload a spec, plan, routing\s+table/i);
+  assert.match(text, /never enumerate\s+`\.apex\/work\/\*\*`/);
+  assert.match(text, /\.apex\/security\.md[^]*on top of[^]*checklist/i);
+  assert.match(text, /otherwise[^]*checklist alone/i);
+  for (const category of [
+    'SQL, shell, template', 'Authentication and authorization', 'Secrets in code or config', 'Input validation',
+    'File paths and traversal', 'SSRF and outbound requests', 'Unsafe deserialization', 'Cryptography misuse',
+    'Personal data in logs', 'Insecure defaults in CI, containers and config files',
+  ]) assert.ok(text.includes(category), `checklist category: ${category}`);
+  assert.match(text, /no code[^]*(docs|prose)[^]*no secret[^]*no insecure\s+config[^]*approve/i);
+  assert.match(text, /every CVE fact[^]*scan report[^]*never look up or invent/i);
+  assert.match(text, /rows whose `Category` is `blocking` are an issue/);
+  assert.match(text, /`brew install osv-scanner`[^]*first/);
+  assert.match(text, /Critical[^]*Important[^]*Minor/);
+  assert.match(text, /ISSUES_FOUND[^]*only[^]*any Critical or Important\s+finding[^]*`blocking`/i);
+  assert.match(text, /never turn `APPROVED` into `ISSUES_FOUND`/);
+  assert.match(text, /## For the human\n\n\s*### Decision required\n\s*- /);
+  assert.match(text, /### Not verified\n\s*- /);
+  assert.match(text, /### Pre-existing\n\s*- /);
+  assert.match(text, /write\s+`- none` under\s+one that is empty/);
+  assert.match(text, /Status: Approved|Status is Approved/);
+  for (const signal of ['security:clean', 'security:issues', 'security:human-decision', 'security:unverified']) {
+    assert.ok(text.includes(`\`${signal}\``), signal);
+  }
+  assert.match(text, /never edit, stage or commit|Do not edit source, stage files, or commit/i);
+  // Amendment A2: scanner ignore-list entries added by the branch.
+  for (const entry of ['osv-scanner.toml', '[[IgnoredVulns]]', 'pnpm-workspace.yaml', 'audit.ignore', 'auditConfig.ignoreGhsas', 'composer.json', 'config.policy.advisories.ignore-id', 'config.audit.ignore']) {
+    assert.ok(text.includes(entry), `ignore-list entry: ${entry}`);
+  }
+  assert.match(text, /adds to a dependency-scanner ignore list[^]*Important/i);
+  // Review fix: signals grammar, scan routing, install hint, template fence.
+  assert.match(text, /security:clean, security:unverified/);
+  assert.match(text, /comma and a space/);
+  assert.match(text, /`security:clean` with\s+APPROVED[^]*`security:issues` with ISSUES_FOUND/);
+  assert.match(text, /BLOCKED or NEEDS_CONTEXT[^]*`none`/);
+  assert.match(text, /rows whose `Category` is `blocking`/);
+  assert.match(text, /rows whose `Category` is `human-decision`[^]*`### Decision required`/);
+  assert.match(text, /rows whose `Change` is `pre-existing`[^]*`### Pre-existing`/);
+  assert.match(text, /units whose `Status` is `not verified`[^]*`### Not verified`/);
+  assert.match(text, /any other `report` row \(change `added`, `updated` or `unknown`\) is a Minor finding/i);
+  // Final review fix: a CVE with no fixed version in new work reaches the human, not a Minor finding.
+  assert.match(text, /rows whose `Fixed` is `none` and `Change` is `added`, `updated` or `unknown`, and\s+whose `Category` is not `human-decision`, go under `### No fixed version`\./);
+  assert.ok(text.indexOf('`### No fixed version`') < text.indexOf('Any other `report` row'),
+    'no-fixed-version rows are routed before the Minor-finding catch-all');
+  assert.match(text, /### Decision required\n\s*- [^\n]*\n\n\s*### No fixed version\n\s*- `<advisory>` — `<package>@<version>` \(<severity>, change: <added\|updated\|unknown>\)\n\n\s*### Not verified\n/);
+  assert.match(text, /scan has no install hint[^]*`brew install osv-scanner`[^]*https:\/\/github\.com\/google\/osv-scanner[^]*`add a lockfile`/);
+  assert.match(text, /~~~markdown\n\s*## For the human[^]*### Pre-existing\n[^]*\n\s*~~~/);
+  // Shared prompt contracts that fit this prompt.
+  assert.match(text, /exactly four fields/i);
+  assert.match(text, /no .*commits.*tests.*prose concern details.*diff.*report.*test transcript/is);
+  assert.match(text, /artifacts is required and excluded from `changed-paths`/);
+  assert.doesNotMatch(text, /changed-paths: <comma/);
+  assert.ok(text.indexOf('Manual drive uses') < text.indexOf('changed-paths: none'), 'manual label comes before the four-field example');
+});
+
+test('implement checklist runs the dependency scan and security review before the final review', () => {
+  const skill = skillFile('implement', 'SKILL.md');
+  assert.match(
+    skill,
+    /After the last task \(gear 3 only\): dependency scan \+ security review \(`security-review-prompt\.md`\) → fix loop → whole-branch review \(`final-review-prompt\.md`\) → fix loop; rerun the security review after a final fix that touches dependencies or checklist-category code \(Step 4\)/
+  );
+  assert.doesNotMatch(skill, /After the last task: whole-branch review/);
+  assert.match(skillHead('implement'), /^\| 3–4: per-task loop, child protocol, security review, whole-branch review \| `task-loop\.md` \|/m,
+    'the step map must name the security review that Step 4 runs first');
+});
+
+// Step 4 of implement: dependency scan, security review and its fix loop. The locks read the
+// owning files directly, never the whole skill, because the SKILL.md checklist already names
+// the security review and would satisfy a whole-skill match on its own.
+const implementFile = (file) => readFileSync(join(skillsDir, 'implement', file), 'utf8');
+const flat = (text) => text.replace(/\s+/g, ' ');
+const SCAN_COMMAND = 'node <engine-root>/scripts/dependency-scan.mjs scan --repo-root . --base <branch-base> --output .apex/work/tasks/<plan-basename>/dependency-scan.md';
+const implementStep4 = () => sectionBetween(implementFile('task-loop.md'), '### Step 4', null);
+
+test('implement Step 4 runs the dependency scan and the security review loop before the whole-branch review', () => {
+  const step4 = implementStep4();
+  assert.match(step4, /^### Step 4 — Security review and whole-branch review$/m);
+  assert.match(step4, /\*\*Gear 3 only\*\*/);
+  assert.ok(step4.includes(SCAN_COMMAND), 'Step 4 must carry the exact dependency scan command');
+  const order = ['branch-diff.txt', 'success-criteria.md', SCAN_COMMAND, 'Unverified ecosystems accepted',
+    'security-review-prompt.md', 'security-review-issues.md', 'final-review-prompt.md', 'rerun after final fix round'];
+  const at = order.map((marker) => step4.indexOf(marker));
+  at.forEach((index, i) => assert.ok(index !== -1, `Step 4 must name ${order[i]}`));
+  for (let i = 1; i < at.length; i += 1) assert.ok(at[i - 1] < at[i], `Step 4 must name ${order[i - 1]} before ${order[i]}`);
+  const text = flat(step4);
+  assert.match(text, /`<branch-base>` is the commit `branch-diff\.txt` was taken against/);
+  assert.match(text, /Exit 1 [^.]*stops the run like any deterministic gate/);
+  assert.match(text, /Pass on only the receipt; never read the scan artifact into the orchestrator/);
+  assert.match(text, /fresh reviewer subagent using `security-review-prompt\.md` at `most-capable`/);
+  assert.match(text, /autopilot[^.]*`context\/security-review-<iteration>\.json` per `autopilot-protocol\.md`/i);
+  assert.match(text, /manual drive, pass the diff, the scan and `\.apex\/security\.md` \(when present\) directly and record the no-manifest degradation/i);
+  assert.match(text, /no task tool[^.]*dedicated pass over the same inputs[^.]*degradation in the ledger/i);
+  assert.match(text, /On \*\*Issues Found\*\*, make one fix dispatch carrying `security-review-issues\.md` through the responsible task's fix manifest/);
+  assert.match(text, /refresh any task approval the fix made obsolete, recapture the diff, rerun the scan and re-review until \*\*Status: Approved\*\*, within the fix-round cap in `SKILL\.md`/i);
+  assert.match(text, /On security approval, recapture the aggregate diff and dispatch a fresh reviewer subagent using `final-review-prompt\.md`/);
+});
+
+test('implement Step 4 asks about unverified ecosystems once, in manual drive only, and never installs a tool', () => {
+  const text = flat(implementStep4());
+  assert.match(text, /\(manual drive only\)\.\*\* If the receipt's `unverified` list names an ecosystem that the source spec's `- \*\*Unverified ecosystems accepted:\*\*` line does not, ask once: install and recheck, proceed without, or stop\./);
+  assert.match(text, /read only that line from the on-demand `source-spec` and record the reason in the ledger; an absent line means `none`/);
+  assert.match(text, /On proceed, append `Security review: unverified ecosystems accepted: <list>` to the ledger/);
+  assert.match(text, /On a rerun, an ecosystem already named in a `Security review: unverified ecosystems accepted:` ledger line counts as accepted; any other still triggers the question\./);
+  assert.match(text, /Never install a tool yourself unless the user explicitly asks/);
+  assert.match(text, /Autopilot asks nothing/);
+});
+
+test('implement Step 4 decides after each final fix whether the security review reruns', () => {
+  const text = flat(implementStep4());
+  assert.match(text, /After a `final-review` fix and before the final re-review: when the fix changes a dependency manifest or lockfile, or touches code in a checklist category of `security-review-prompt\.md`, rerun items 1–5 and append `Security review: rerun after final fix round <R> \(<reason>\)` to the ledger; otherwise append `Security review: kept after final fix round <R> \(<reason>\)`/);
+  assert.match(text, /A rerun is not a fix round; its own fixes count against the security cap/);
+});
+
+test('implement artifact-first protocol names the security artifacts and gates the security reviewer', () => {
+  const protocol = flat(sectionBetween(implementFile('task-loop.md'), '#### Artifact-first child protocol', '### Multi-task'));
+  assert.match(protocol, /The security reviewer writes `security-review\.md` and, on issues, `security-review-issues\.md`; a security fix receives that issue artifact through a task-local fix manifest for the responsible task/);
+  assert.match(protocol, /before every task, security or whole-branch reviewer dispatch, read and follow `reviewer-recovery\.md`/);
+  assert.match(protocol, /Bind task, security and final receipt references in the result index/);
+});
+
+test('implement fix-round cap covers the security loop between the task and whole-branch lines', () => {
+  const cap = flat(sectionBetween(skillHead('implement'), '## Fix-round cap', '## Procedure'));
+  assert.match(cap, /each task's loop \(Step 3\), the security loop and the whole-branch loop \(Step 4\)/);
+  assert.match(cap, /`Task N: fix round <R> \(model: <tier>\)` — or `Security review: fix round <R> \(model: <tier>\)` or `Final review: fix round <R> \(model: <tier>\)` —/);
+  assert.match(cap, /For the security and whole-branch loops, use the tier of the owning task the fix is dispatched under/);
+  assert.match(cap, /`Task N: fix loop parked by the fix-round cap` — or `Security review: fix loop parked by the fix-round cap` or `Final review: fix loop parked by the fix-round cap` —/);
+  assert.match(cap, /\(`task-N-issues\.md`, `security-review-issues\.md` or `final-review-issues\.md`\)/);
+  assert.match(cap, /reason `fix-round cap: Task N` \(or `fix-round cap: security review` or `fix-round cap: final review`\)/);
+  assert.match(cap, /`Task N: fix loop restarted by user \(<reason>\)` — or `Security review: fix loop restarted by user \(<reason>\)` or `Final review: fix loop restarted by user \(<reason>\)` —/);
+});
+
+test('implement ceremony skips the security review in gear 2 and always runs it in gear 3', () => {
+  const ceremony = flat(sectionBetween(implementFile('entry.md'), '### Ceremony by gear', '### Step 1'));
+  assert.match(ceremony, /\*\*Gear 2\*\*:[^*]*\*\*skip the Step 3\.4 task reviewer and the Step 4 security and whole-branch reviews\*\*/);
+  assert.match(ceremony, /\*\*Gear 3\*\*: run the full loop — the security review and the whole-branch review always/);
+});
+
+test('implement autopilot protocol gates the security reviewer and builds its manifests', () => {
+  const protocol = implementFile('autopilot-protocol.md');
+  const step3 = flat(sectionBetween(protocol, '## Step 3', '## Step 4'));
+  assert.match(step3, /This deterministic gate also applies to the Step-4 security and whole-branch reviewers/);
+  assert.match(step3, /A security or whole-branch fix uses both the same-task previous execution and latest global parent execution/);
+  const step4 = sectionBetween(protocol, '## Step 4', '## Step 5');
+  assert.ok(step4.includes(SCAN_COMMAND), 'autopilot Step 4 must carry the same scan command as task-loop.md');
+  assert.match(flat(step4), /Do not ask the unverified-ecosystem question/);
+  assert.match(flat(step4), /`security-review-<iteration>\.json`/);
+  const local = sectionBetween(protocol, '## Task-local manifest protocol', null);
+  assert.match(flat(local), /Before \*\*every\*\* implementer, task-reviewer, fix, security-review, or final-review dispatch/);
+  assert.match(local, /^- security reviewer: `security-review-<iteration>\.json`;$/m);
+  assert.equal(local.split('\n').find((line) => line.includes('--role security-review')),
+    'node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role security-review --run-id <supplied-run-id> --task-result-protocol 2 --model-tier most-capable --branch-diff .apex/work/tasks/<plan-basename>/branch-diff.txt --dependency-scan .apex/work/tasks/<plan-basename>/dependency-scan.md [--security-rules .apex/security.md] --artifact-output .apex/work/tasks/<plan-basename>/security-review.md --artifact-output .apex/work/tasks/<plan-basename>/security-review-issues.md --output .apex/work/tasks/<plan-basename>/context/security-review-<iteration>.json');
+  assert.match(flat(local), /Pass `--security-rules \.apex\/security\.md` only when that file exists/);
+  assert.match(flat(local), /security reviewer `required`: aggregate branch diff \+ dependency scan report \+ `\.apex\/security\.md` when present; no standard/);
+  assert.match(flat(local), /For a security finding, the one responsible task's fix command uses `--issue \.apex\/work\/tasks\/<plan-basename>\/security-review-issues\.md` and the current aggregate branch diff as `--task-diff`/);
+});
+
+test('reviewer recovery gates the security review and binds it before the final review', () => {
+  const recovery = implementFile('reviewer-recovery.md');
+  const text = flat(recovery);
+  assert.match(text, /This protocol applies to task, security and whole-branch reviewers/);
+  assert.match(text, /the conductor independently replays the required task receipts, the security receipt and the final receipt/);
+  assert.match(text, /Its required task approvals must bind each task's latest execution, including after a security or whole-branch fix/);
+  assert.match(text, /Select `task-N` \(task reviewer\), `security` \(security review\) or `final` \(whole branch\)/);
+  assert.ok(recovery.includes('--task <N|security|final>'), 'the begin command must name the three scopes');
+  assert.match(text, /For a security review add `--scan <exact-dependency-scan-path>`/);
+  assert.match(text, /begin refuses a scan that does not match the current source/);
+  assert.match(text, /A security review takes no `--execution`, `--plan` or `--task-result-index`/);
+  assert.match(text, /After an accepted security APPROVED receipt, register `Reviewer gate security: <exact-state-prefix>` before the final-review dispatch/);
+  assert.match(text, /after a rerun, with `--previous-state <exact-old-prefix>`/);
+  assert.match(text, /A rerun uses the next security iteration/);
+  assert.match(text, /Final `begin` and `verify-handoff` refuse a missing or unapproved security gate, a changed scan or report, and dependency files that changed after the bound scan/);
+});
+
+// The review phase takes the security review report as its fourth required role. Like the Step 4
+// locks above, these read the owning step files directly, so a checklist line in SKILL.md cannot
+// satisfy a step-file rule on its own.
+const reviewFile = (file) => readFileSync(join(skillsDir, 'review', file), 'utf8');
+
+test('implement hands the approved security review report to review', () => {
+  assert.match(skillHead('implement'),
+    /^- \[ \] Gear 3 only: hand off to the `review` skill with only criteria \+ task-results \+ branch-diff \+ security-review$/m);
+  const step5 = flat(sectionBetween(implementFile('finish.md'), '**Gear 3 only.**', '**Verify the handoff'));
+  assert.match(step5, /Before emitting this envelope, validate [^]*Also validate that `security-review` is exactly `\.apex\/work\/tasks\/<plan-basename>\/security-review\.md` and that this report records `Status: Approved`\./);
+});
+
+test('review entry accepts the security review report and reads it only through its role', () => {
+  const entry = reviewFile('entry.md');
+  const step0 = flat(sectionBetween(entry, '**Manual/no-manifest:**', '- **Artifact present:**'));
+  assert.match(step0, /Regular Gear-3 review fresh entry accepts exactly `criteria`, `task-results`, `branch-diff` and `security-review` with `onDemand: none`;/);
+  assert.match(step0, /Validate that the `security-review` path is exactly `security-review\.md` in the index's task directory\./);
+  const manual = flat(sectionBetween(entry, '**Manual drive, regular Gear 3:**', '**Autopilot:**'));
+  assert.match(manual, /Eagerly read exactly the accepted `criteria`, `task-results`, `branch-diff` and `security-review` artifacts\. The security review report is the one review artifact this phase may read, and only through this role\. Never locate or read the spec, plan, progress ledger, task briefs, task reports, task reviews, sibling work files, transcripts, or conversations\./);
+  const autopilot = flat(sectionBetween(entry, '**Autopilot:** use the validated phase manifest', 'For each required modular core'));
+  assert.match(autopilot, /Its `required` inventory must provide the success-criteria source, task\/result index, aggregate diff, security review report, relevant standards, and test commands\./);
+});
+
+test('review Step 2 checks the security review report and records the security decisions', () => {
+  const step2 = sectionBetween(reviewFile('verify.md'), '### Step 2', '### Step 3');
+  const security = step2.indexOf('**Security review report.**');
+  assert.ok(security !== -1, 'Step 2 must carry the Security review report paragraph');
+  assert.ok(security < step2.indexOf('**Insight sweep'), 'the security paragraph must come before the insight sweep');
+  const text = flat(sectionBetween(step2, '**Security review report.**', '**Insight sweep'));
+  assert.match(text, /^\*\*Security review report\.\*\* Regular Gear-3 review only; Gear 4 has no security review\./);
+  assert.match(text, /Confirm the accepted `security-review` report records `Status: Approved`; otherwise the review cannot approve\./);
+  assert.match(text, /Copy its `## For the human` section into the review report\./);
+  assert.match(text, /For each `### Decision required` item, manual drive asks the human one question: accept the risk, or change library in new work\./);
+  assert.match(text, /Record the answer under `## Security decisions` as `- <advisory> — accepted risk: <reason>` or `- <advisory> — change library in new work`\./);
+  assert.match(text, /Any `change library` answer stops Step 5: no bump and no PR\./);
+  assert.doesNotMatch(text, /keeps the review from approving/);
+  assert.match(text, /Autopilot never asks: it records `- <advisory> — pending`\./);
+  assert.match(text, /Show each `### Not verified` item with its install hint; it needs no decision\./);
+  assert.match(text, /Show each `### No fixed version` item as well; it needs no decision\./);
+  assert.match(text, /When the report has no decision item, record `- none`\./);
+});
+
+test('review finish keeps the security decisions in the report and in front of the human', () => {
+  const finish = reviewFile('finish.md');
+  const step4 = flat(sectionBetween(finish, '### Step 4', '### Step 5'));
+  assert.match(step4, /A regular review report always contains `## Security decisions` \(Step 2\), even when it holds only `- none`\./);
+  assert.match(step4, /The report's bound content, the content the recorded approval and verification are bound to for the exact-pair resume and no-op checks, excludes the body of `## Security decisions`; every other byte stays bound\./);
+  assert.match(step4, /\*\*Human action:\*\* inspect the evidence, decide every `pending` item under `## Security decisions`, then choose the version-bump\/PR action in Step 5\./);
+  assert.doesNotMatch(step4, /\*\*Human action:\*\* inspect the evidence and choose the version-bump\/PR action/);
+  assert.match(step4, /When any `## Security decisions` item is `pending`, end the one-line verdict with `; security decision pending: <advisory IDs>`\./);
+  // Final review fix: publication and resume bind the security review report too.
+  assert.match(step4, /Record the exact criteria\/index\/diff\/security-review identities, current branch\/HEAD/);
+  assert.match(step4, /An exact resume revalidates the common proof and accepted criteria\/index\/diff\/security-review before performing only the input-consumption write\./);
+  assert.doesNotMatch(step4, /criteria\/index\/diff(?!\/security-review)/);
+});
+
+test('review Step 4 publishes READY only when the security review report records Status: Approved', () => {
+  const step4 = flat(sectionBetween(reviewFile('finish.md'), '### Step 4', '### Step 5'));
+  assert.match(step4, /Regular review is reviewable as complete only when `validate-hub` is green, every success criterion is backed by real command output, and the accepted security review report records `Status: Approved`\./);
+  assert.match(step4, /When it does not, report that: manual drive stops without publishing READY, and autopilot appends the correlated `BLOCKED` marker \(below\)\./);
+  assert.match(step4, /if every criterion is met, `validate-hub` is green and the security review report records `Status: Approved`, append `<ISO timestamp> — review — READY_FOR_PR/);
+  assert.match(step4, /Otherwise — a criterion unmet, `validate-hub` red, or a security review report without `Status: Approved` — append the correlated `BLOCKED` marker/);
+});
+
+test('review Step 5 asks each pending security decision before the version bump', () => {
+  const step5 = sectionBetween(reviewFile('finish.md'), '### Step 5', null);
+  const pending = step5.indexOf('**Pending security decisions:**');
+  assert.ok(pending !== -1, 'Step 5 must carry the pending security decisions paragraph');
+  assert.ok(pending < step5.indexOf('**Applicability check:**'), 'pending decisions must be asked before the applicability check');
+  const text = flat(sectionBetween(step5, '**Pending security decisions:**', '**Applicability check:**'));
+  assert.match(text, /if the report's `## Security decisions` holds a `pending` item, ask the human one question per item: accept the risk, or change library in new work\./);
+  assert.match(text, /Replace `pending` with the answer in that section only \(`accepted risk: <reason>` or `change library in new work`\), leaving every other byte of the report unchanged\./);
+  // Final review fix: one outcome for `change library in new work` in both drives, whether the
+  // answer was recorded at Step 2 (manual) or at Step 5 (after autopilot left it pending).
+  assert.match(text, /\*\*Change library decisions:\*\* if `## Security decisions` holds any `change library in new work` item, whether recorded at Step 2 or just above, stop Step 5 here: no bump and no PR\./);
+  assert.doesNotMatch(text, /A `change library` decision stops Step 5 here/);
+});
+
+test('review checklist names the security review report and the security decisions', () => {
+  const checklist = sectionBetween(skillHead('review'), '## Checklist', '## Procedure');
+  assert.match(checklist,
+    /^- \[ \] Regular review: confirm the security review report records `Status: Approved`, copy its `## For the human` section and fill `## Security decisions`: ask in manual drive, `pending` in autopilot, asked at Step 5 \(Steps 2 and 5\)$/m);
+  assert.ok(checklist.indexOf('`## Security decisions`') < checklist.indexOf('Sweep unpromoted insights'),
+    'the checklist follows the Step 2 order: security report before the insight sweep');
 });

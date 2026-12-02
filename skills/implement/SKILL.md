@@ -17,7 +17,7 @@ reviewers and hands the result to the `review` phase.
 
 ## Execution discipline
 
-Keep between-task updates brief: which task finished and what comes next (e.g. "Task 2 approved, moving to Task 3") — the ledger and the tool results carry the record. Never ask "should I continue?" between tasks; execute the accepted input straight through. The only reasons to stop mid-run are an unresolved **BLOCKED** status, a genuine **NEEDS_CONTEXT** question from an implementer, a direct Gear-2 spec that requires decomposition, a fix loop parked by the fix-round cap, or all tasks complete.
+Keep between-task updates brief: which task finished and what comes next (e.g. "Task 2 approved, moving to Task 3") — the ledger and the tool results carry the record. At gear 3, name the security review the same way: one line when it starts (e.g. "All tasks done, starting the security review: dependency scan, then a security reviewer") and one with its result, built only from the scan receipt counts and the reviewer's status and signals (e.g. "Security review approved: 0 blocking CVEs, 1 for your decision at review, not verified: python. Moving to the whole-branch review"). Never ask "should I continue?" between tasks; execute the accepted input straight through. The only reasons to stop mid-run are an unresolved **BLOCKED** status, a genuine **NEEDS_CONTEXT** question from an implementer, a direct Gear-2 spec that requires decomposition, a fix loop parked by the fix-round cap, the manual-drive unverified-ecosystem question (Step 4), or all tasks complete.
 
 ## Checklist
 
@@ -28,37 +28,40 @@ Keep between-task updates brief: which task finished and what comes next (e.g. "
 - [ ] Verify the Gear-3 task-result handoff parses before claiming completion; close Gear 2 locally after its deterministic gates (Step 5)
 - [ ] Pre-flight: scan the accepted spec or plan once for internal conflicts, batching only plan-backed conflicts to the user (Step 2.5)
 - [ ] Per task (sequential): brief → dispatch `<surface>-agent` (`implementer-prompt.md`) → diff → review (`task-reviewer-prompt.md`, gear 3 + non-mechanical only) → fix loop → mark complete
-- [ ] After the last task: whole-branch review (`final-review-prompt.md`, gear 3 only) → fix loop
-- [ ] Gear 3 only: hand off to the `review` skill with only criteria + task-results + branch-diff
+- [ ] After the last task (gear 3 only): dependency scan + security review (`security-review-prompt.md`) → fix loop → whole-branch review (`final-review-prompt.md`) → fix loop; rerun the security review after a final fix that touches dependencies or checklist-category code (Step 4)
+- [ ] Gear 3 only: hand off to the `review` skill with only criteria + task-results + branch-diff + security-review
 
 ## Fix-round cap
 
 A review-fix loop that stops converging is not healthy work, so it has a cap. The cap applies on its
-own to each task's loop (Step 3) and to the whole-branch loop (Step 4), inline same-session review
-passes included.
+own to each task's loop (Step 3), the security loop and the whole-branch loop (Step 4),
+inline same-session review passes included.
 
 - A fix round is one fix dispatch plus its re-review. Before each fix dispatch, append
-  `Task N: fix round <R> (model: <tier>)` — or `Final review: fix round <R> (model: <tier>)` — to
-  the ledger. Count rounds from those ledger lines, never from memory. A fix that returns
+  `Task N: fix round <R> (model: <tier>)` — or `Security review: fix round <R> (model: <tier>)` or
+  `Final review: fix round <R> (model: <tier>)` — to the ledger.
+  Count rounds from those ledger lines, never from memory. A fix that returns
   NEEDS_CONTEXT or BLOCKED and is dispatched again (more context, a stronger model, or autopilot's
   `--role retry`) stays in the same round; an `escalated:` note on the task's own ledger line is
   that BLOCKED handling, not a step of the cap.
 - Rounds 1–3 run the fix at the task's tier, never below `standard`: a fix works from the issues
-  prose (Model Selection). For the whole-branch loop, use the tier of the owning task the fix is
-  dispatched under.
+  prose (Model Selection). For the security and whole-branch loops, use the tier of the owning task
+  the fix is dispatched under.
 - If round 3's re-review still finds issues, move the fix up one tier from the tier round 3 ran at
   (standard → most-capable), add `escalated: <from>→<to>` to the round-4 line, and allow
   rounds 4–5 there.
 - Park the loop when round 5's re-review still finds issues, or after round 3 when no higher tier
   is left (the fix already runs at `most-capable`, or the harness offers no per-dispatch model).
-  Append `Task N: fix loop parked by the fix-round cap` — or `Final review: fix loop parked by the
-  fix-round cap` — to the ledger, ending it with ` (attempt <A>)` in autopilot. Manual drive: stop
-  and give the user the open issues artifact (`task-N-issues.md` or `final-review-issues.md`) with
-  the ledger's round lines. Autopilot (`drive: autopilot`): append the correlated `BLOCKED` marker
-  from `autopilot-protocol.md` with the reason `fix-round cap: Task N` (or `fix-round cap: final
-  review`) and exit non-zero.
+  Append `Task N: fix loop parked by the fix-round cap` — or `Security review: fix loop parked by
+  the fix-round cap` or `Final review: fix loop parked by the fix-round cap` — to the ledger, ending
+  it with ` (attempt <A>)` in autopilot. Manual drive: stop and give the user the open issues
+  artifact (`task-N-issues.md`, `security-review-issues.md` or `final-review-issues.md`) with the
+  ledger's round lines. Autopilot (`drive: autopilot`): append the correlated `BLOCKED` marker from
+  `autopilot-protocol.md` with the reason `fix-round cap: Task N` (or `fix-round cap: security
+  review` or `fix-round cap: final review`) and exit non-zero.
 - Only the user restarts a parked loop. Record their decision as `Task N: fix loop restarted by
-  user (<reason>)` — or `Final review: fix loop restarted by user (<reason>)` — and count rounds
+  user (<reason>)` — or `Security review: fix loop restarted by user (<reason>)` or
+  `Final review: fix loop restarted by user (<reason>)` — and count rounds
   after the latest such line. In autopilot the user restarts by resuming the run: when a new
   attempt finds the loop still parked — its latest parked line comes from an earlier attempt and no
   restart line follows it — record the restart with the reason `autopilot resume, attempt <A>`.
@@ -72,7 +75,7 @@ The steps live in co-located files, each read in full at the point named here:
 |---|---|---|
 | Handoff envelope, resume pairs, publication order | `manual-handoff.md` | before accepting any input, and again before Step 5 publishes |
 | 0–2.5: read the gear, load the input, confirm branch and commits, pre-flight scan | `entry.md` | at the start of every run, fresh or resumed |
-| 3–4: per-task loop, child protocol, whole-branch review | `task-loop.md` | before dispatching the first task |
+| 3–4: per-task loop, child protocol, security review, whole-branch review | `task-loop.md` | before dispatching the first task |
 | 5: hand off | `finish.md` | after the last task, before the closing gates |
 
 Only this SKILL.md is meant to stay in context for the whole run; a context compaction can drop

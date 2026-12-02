@@ -1,5 +1,31 @@
 # Changelog
 
+## v1.4.0 (2026-12-02)
+
+- Gear-3 `implement` now runs a security review before the whole-branch review. A dependency
+  scan looks up known CVEs for the dependencies the branch adds or updates, through osv-scanner
+  or the ecosystem's own audit (npm, pnpm, composer, uv, pip-audit). A security reviewer then
+  checks the code the branch writes. Its findings go through the same fix loop as the other
+  reviews, and `implement` says in chat when the security review starts and what it found.
+- A High or Critical advisory that the branch adds or updates blocks the branch when a fixed
+  version exists. With no fixed version, `review` asks you to accept the risk or change library
+  in new work. `review` ends its report with a **Security** block and records each answer under
+  `## Security decisions`. In autopilot the answer stays `pending` until you decide it.
+- When you approve a gear-3 spec, `brainstorm` lists the ecosystems no installed scanner covers.
+  It runs no scan and makes no network call.
+- New `/steepy-apex:security` command: an on-demand security audit of the whole project, or of
+  one path. A researcher and then a verifier check each hub area, every tracked lockfile goes
+  through the dependency scan, and the result is one report under `.apex/work/security/<run>/`
+  that you can take into a new brainstorm. It never edits, stages or commits code.
+- Scanners never run code from the scanned project and get only a minimal, allow-listed
+  environment. steepy-apex never installs a scanner; a lockfile no scanner can check is reported
+  `not verified`.
+- Privacy policy: two new rows. Gear-3 `implement` and `security` send package names and
+  versions from lockfiles to osv.dev or the package registry, through the scanners installed on
+  your machine. Your source code is not sent.
+- The security audit prompts are adapted from Anthropic's MIT-licensed
+  `claude-code-security-review`; the license notice is in `NOTICE`.
+
 ## v1.3.3 (2026-11-17)
 
 - OpenCode sessions on an Anthropic model now get working `steepy-cheap`, `steepy-standard`

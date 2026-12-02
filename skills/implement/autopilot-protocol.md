@@ -76,9 +76,9 @@ Begin the exact execution receipt before every implementer/fix dispatch and reco
 its response afterward using `task-results-protocol.md`. Record the state prefix in the authorized
 ledger before dispatch. On restart inspect/resume that exact state and continue captured work at
 review-pending without another implementation. Project the index from receipts rather than
-writing `- Task` bullets; projection alone never marks a task complete. A whole-branch fix uses both the
-same-task previous execution and latest global parent execution, then refreshes any obsolete task
-review approval before the new final review.
+writing `- Task` bullets; projection alone never marks a task complete. A security or whole-branch fix
+uses both the same-task previous execution and latest global parent execution, then refreshes any
+obsolete task review approval before the next review.
 For a valid captured NEEDS_CONTEXT or BLOCKED with `retryable: true`, follow the explicit remedy and
 new `--role retry` execution transition in `task-results-protocol.md`; a nonzero capture exit alone
 does not erase that structured outcome. Keep the original implementer/fix manifest role and use a
@@ -88,8 +88,8 @@ When you dispatch the implementer, first create and validate the implementer man
 task-local manifest protocol below, then pass only its path plus scalar dispatch controls; the child
 reads the manifest's authoritative inventory. When you dispatch the task reviewer, first create and
 validate its iteration manifest, then follow `reviewer-recovery.md` before dispatch and after return.
-This deterministic gate also applies to the Step-4 whole-branch reviewer. On **Issues Found**, create and validate a fix manifest before
-dispatching the fix back to the same `<surface>-agent`. Both fix loops obey the fix-round cap in `SKILL.md`;
+This deterministic gate also applies to the Step-4 security and whole-branch reviewers. On **Issues Found**, create and validate a fix manifest before
+dispatching the fix back to the same `<surface>-agent`. All three fix loops obey the fix-round cap in `SKILL.md`;
 a loop that reaches the cap ends with the correlated `BLOCKED` marker below, never another fix dispatch.
 A human restarts it by resuming the run; the cap says how the new attempt records that restart.
 
@@ -105,13 +105,25 @@ split the task); if still stuck, append `<ISO timestamp> — implement — BLOCK
 to `.apex/work/tasks/<spec-basename>/autopilot-status.md` and exit non-zero. The conductor halts and a
 human resumes later; the chain artifacts and ledger are the state, nothing to reconstruct.
 
-## Step 4 — whole-branch review (final-review manifest)
+## Step 4 — security and whole-branch review (manifests)
 
 In autopilot the conductor re-derives the branch diff and criteria-only artifact deterministically for
 the later review phase, so this phase's copy never has to survive that far — write them for the reviewer
-you are about to dispatch, not as a handoff. First create and validate `final-review-<iteration>.json`
-using the canonical command below; the criteria-only success-criteria source, task-result index,
-aggregate branch diff, and relevant standards are its exact required inventory.
+you are about to dispatch, not as a handoff.
+
+Run the dependency scan with the same command as `task-loop.md` Step 4:
+
+```sh
+node <engine-root>/scripts/dependency-scan.mjs scan --repo-root . --base <branch-base> --output .apex/work/tasks/<plan-basename>/dependency-scan.md
+```
+
+A non-zero exit is a correlated `BLOCKED`. Do not ask the unverified-ecosystem question: the
+security reviewer reports those units from the scan. Then create and validate
+`security-review-<iteration>.json` using the canonical command below; the aggregate branch diff, the
+dependency scan report and `.apex/security.md` when present are its exact required inventory. After
+the security review approves, create and validate `final-review-<iteration>.json` using the canonical
+command below; the criteria-only success-criteria source, task-result index, aggregate branch diff,
+and relevant standards are its exact required inventory.
 
 ## Step 5 — hand off
 
@@ -120,7 +132,7 @@ aggregate branch diff, and relevant standards are its exact required inventory.
 
 ## Task-local manifest protocol
 
-Before **every** implementer, task-reviewer, fix, or final-review dispatch, invoke
+Before **every** implementer, task-reviewer, fix, security-review, or final-review dispatch, invoke
 `node <engine-root>/scripts/autopilot-context.mjs` with only that role's strict named arguments.
 Use the conductor-supplied run ID, the selected abstract tier, the brief's exact test command and
 criterion IDs, and repository-relative paths. Create `.apex/work/tasks/<plan-basename>/context/` and
@@ -129,6 +141,7 @@ use these deterministic output paths:
 - implementer: `task-N-implement.json`;
 - task reviewer: `task-N-review-<iteration>.json`;
 - fix: `task-N-fix-<iteration>.json`;
+- security reviewer: `security-review-<iteration>.json`;
 - final reviewer: `final-review-<iteration>.json`.
 
 Never choose the task-result protocol from a child response, report, or an inferred most-recent
@@ -140,13 +153,15 @@ The canonical command shapes are:
 node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role implementer --run-id <supplied-run-id> --task-result-protocol 2 --task N --model-tier <tier> --test-command '<exact-command>' --criterion <ID> --brief .apex/work/tasks/<plan-basename>/task-N-brief.md --standard <exact-standard-path-from-routing> --artifact-output .apex/work/tasks/<plan-basename>/task-N-report.md --output .apex/work/tasks/<plan-basename>/context/task-N-implement.json
 node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role task-reviewer --run-id <supplied-run-id> --task-result-protocol 2 --task N --model-tier <tier> --test-command '<exact-command>' --criterion <ID> --brief .apex/work/tasks/<plan-basename>/task-N-brief.md --report .apex/work/tasks/<plan-basename>/task-N-report.md --task-diff .apex/work/tasks/<plan-basename>/task-N-diff.txt --standard <exact-standard-path-from-routing> --hub-index .apex/_INDEX.md --artifact-output .apex/work/tasks/<plan-basename>/task-N-review.md --artifact-output .apex/work/tasks/<plan-basename>/task-N-issues.md --output .apex/work/tasks/<plan-basename>/context/task-N-review-<iteration>.json
 node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role fix --run-id <supplied-run-id> --task-result-protocol 2 --task N --model-tier <tier> --test-command '<exact-command>' --criterion <ID> --brief .apex/work/tasks/<plan-basename>/task-N-brief.md --issue .apex/work/tasks/<plan-basename>/task-N-issues.md --task-diff .apex/work/tasks/<plan-basename>/task-N-diff.txt --standard <exact-standard-path-from-routing> --artifact-output .apex/work/tasks/<plan-basename>/task-N-report.md --output .apex/work/tasks/<plan-basename>/context/task-N-fix-<iteration>.json
+node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role security-review --run-id <supplied-run-id> --task-result-protocol 2 --model-tier most-capable --branch-diff .apex/work/tasks/<plan-basename>/branch-diff.txt --dependency-scan .apex/work/tasks/<plan-basename>/dependency-scan.md [--security-rules .apex/security.md] --artifact-output .apex/work/tasks/<plan-basename>/security-review.md --artifact-output .apex/work/tasks/<plan-basename>/security-review-issues.md --output .apex/work/tasks/<plan-basename>/context/security-review-<iteration>.json
 node <engine-root>/scripts/autopilot-context.mjs --repo-root . --role final-review --run-id <supplied-run-id> --task-result-protocol 2 --model-tier <tier> --test-command '<exact-command>' --criterion <ID> --criteria .apex/work/tasks/<plan-basename>/success-criteria.md --task-result-index .apex/work/tasks/<plan-basename>/task-result-index.md --branch-diff .apex/work/tasks/<plan-basename>/branch-diff.txt --standard <exact-standard-path-from-routing> --artifact-output .apex/work/tasks/<plan-basename>/final-review.md --artifact-output .apex/work/tasks/<plan-basename>/final-review-issues.md --output .apex/work/tasks/<plan-basename>/context/final-review-<iteration>.json
 ```
 
 Repeat `--standard` with `<exact-standard-path-from-routing>` once for the routed core/single standard and
 once for every matching modular leaf, preserving mini-routing order. The examples show one occurrence;
 plural selected paths use repeated `--standard` arguments identically for implementer, task-reviewer,
-fix, and final-review manifests.
+fix, and final-review manifests. The security-review command takes no `--standard`, `--test-command`
+or `--criterion`. Pass `--security-rules .apex/security.md` only when that file exists.
 
 Before the first final-review manifest, materialize the deterministic criteria-only `success-criteria.md`
 artifact at `.apex/work/tasks/<plan-basename>/success-criteria.md`. Give it canonical source attribution containing
@@ -164,6 +179,9 @@ reason, make no child dispatch, and exit non-zero. A child receives the validate
 authoritative file inventory; it does not receive copied artifact bodies. For a whole-branch finding,
 the one responsible task's fix command uses `--issue .apex/work/tasks/<plan-basename>/final-review-issues.md`
 and the current aggregate branch diff as `--task-diff`; all other named arguments remain role-valid.
+For a security finding, the one responsible task's fix command uses
+`--issue .apex/work/tasks/<plan-basename>/security-review-issues.md` and the current aggregate branch
+diff as `--task-diff`.
 
 The eager inventories are exact:
 
@@ -171,6 +189,8 @@ The eager inventories are exact:
 - task reviewer `required`: task brief + implementer report + task diff + exact selected owning standards; hub index
   may appear only as `onDemand` for a named suspected routing conflict, with the reason recorded;
 - Fix `required` inventory is exactly the task brief, authoritative reviewer issue artifact, current task diff, and exact selected owning standards;
+- security reviewer `required`: aggregate branch diff + dependency scan report + `.apex/security.md`
+  when present; no standard;
 - final reviewer `required`: success-criteria source + task-result index + aggregate branch diff +
   relevant standards.
 

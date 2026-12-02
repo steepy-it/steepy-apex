@@ -1,0 +1,14 @@
+{
+  "dependencies": [
+    {
+      "name": "click",
+      "version": "8.1.7",
+      "vulns": []
+    },
+    {
+      "name": "internal-lib",
+      "skip_reason": "Dependency not found on PyPI and could not be audited: internal-lib (1.0.0)"
+    }
+  ],
+  "fixes": []
+}

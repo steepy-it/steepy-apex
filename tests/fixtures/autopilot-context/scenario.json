@@ -10,6 +10,7 @@
     ".apex/work/tasks/context-efficient/task-2-report.md": "# Task 2 report\n\nThis other task report must not be eager for Task 1.\n",
     ".apex/work/tasks/context-efficient/task-1.diff": "diff --git a/scripts/example.mjs b/scripts/example.mjs\n+export const ready = true;\n",
     ".apex/work/tasks/context-efficient/branch-diff.txt": "diff --git a/scripts/example.mjs b/scripts/example.mjs\n+export const ready = true;\ndiff --git a/adapters/example.mjs b/adapters/example.mjs\n+export const routed = true;\n",
+    ".apex/work/tasks/context-efficient/security-review.md": "# Security review\n\nNo findings.\n",
     ".apex/work/tasks/context-efficient/ledger.md": "# Ledger\n\nTask 1 pending. Task 2 pending.\n",
     ".apex/context-manifests.md": "# Context manifests\n\nRequired inputs are eager; on-demand inputs are read only for a concrete missing fact.\n",
     ".apex/_INDEX.md": "# Hub index\n\n| scripts | standards/scripts.md | scripts-agent |\n| adapters | standards/adapters.md | adapters-agent |\n| prose | standards/prose.md | prose-agent |\n",
@@ -69,6 +70,7 @@
         ".apex/standards/adapters.md",
         ".apex/work/tasks/context-efficient/task-result-index.md",
         ".apex/work/tasks/context-efficient/branch-diff.txt",
+        ".apex/work/tasks/context-efficient/security-review.md",
         ".apex/work/tasks/context-efficient/ledger.md"
       ],
       "prompt": "Invoke the steepy-apex 'review' skill the way this harness invokes skills, on the spec at /repo/.apex/work/specs/context-efficient.md. This is an unattended gear-3 autopilot run: the contract is the extended verdict artifact at the head of that spec — read it and obey it. Follow the review skill's autopilot branch: never ask a question, never wait for a human, and never push, bump a version, or open a PR. If anything is unresolvable, append a `BLOCKED` line with the reason to the run's `autopilot-status.md` (in .apex/work/tasks/<spec-basename>/) and exit non-zero."

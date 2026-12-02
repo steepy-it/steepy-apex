@@ -1582,7 +1582,8 @@ UPSTREAM_BODY_SENTINEL_MUST_NOT_BE_IN_PROMPT
         ],
         review: [
           '.apex/work/tasks/topic/success-criteria.md', '.apex/work/tasks/topic/task-result-index.md',
-          '.apex/work/tasks/topic/branch-diff.txt', '.apex/standards/scripts.md',
+          '.apex/work/tasks/topic/branch-diff.txt', '.apex/work/tasks/topic/security-review.md',
+          '.apex/standards/scripts.md',
         ],
       };
       for (const [index, phase] of ['plan', 'implement', 'review'].entries()) {
@@ -3469,6 +3470,24 @@ if (process.argv[2] === '--version') {
         assert.equal(result.code, 1);
         assert.match(statusOf(run), /reviewer evidence rejected/);
         if (mutation === 'bullet-index') assert.match(statusOf(run), /reviewer-evidence=required v2 task result receipts are missing/);
+        assert.doesNotMatch(statusOf(run), /PHASE_ACCEPTED[^\n]*phase=implement/);
+        assert.doesNotMatch(statusOf(run), /SPAWNED[^\n]*phase=review/);
+      } finally { rmSync(run.dir, { recursive: true, force: true }); }
+    });
+  }
+
+  for (const [mutation, reason] of [
+    ['drop-security', 'missing security reviewer gate'],
+    ['stale-dependencies', 'dependency files changed after the security review; rerun the dependency scan and the security review'],
+  ]) {
+    it(`conductor halts on ${mutation} with the exact security gate reason`, async () => {
+      const run = makeRun();
+      try {
+        const result = await drive(run, { FAKE_HARNESS_GATE_MUTATION: mutation });
+        assert.equal(result.code, 1);
+        const halted = statusOf(run).trimEnd().split('\n').at(-1);
+        assert.match(halted, / — CONDUCTOR — HALTED — /);
+        assert.ok(halted.endsWith(`: reviewer evidence rejected: ${reason}`), halted);
         assert.doesNotMatch(statusOf(run), /PHASE_ACCEPTED[^\n]*phase=implement/);
         assert.doesNotMatch(statusOf(run), /SPAWNED[^\n]*phase=review/);
       } finally { rmSync(run.dir, { recursive: true, force: true }); }

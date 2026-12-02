@@ -88,9 +88,10 @@ Claude Code syntax is shown below; see the [installation guide](docs/installatio
 | `/steepy-apex:new-surface` | Register a project area and its specialist. |
 | `/steepy-apex:brainstorm` | Turn an idea into a spec. |
 | `/steepy-apex:plan` | Break a spec into implementation tasks. |
-| `/steepy-apex:implement` | Implement a spec or plan with tests. |
-| `/steepy-apex:review` | Verify the result against the spec. |
+| `/steepy-apex:implement` | Implement a spec or plan with tests. At Gear 3 it also runs a security review of the code and the dependencies. |
+| `/steepy-apex:review` | Verify the result against the spec and show the security review's findings. |
 | `/steepy-apex:loop-engineer` | Run an authorized, bounded autonomous loop. |
+| `/steepy-apex:security` | Audit the whole project's security on demand, code and libraries, and write a report. It never edits code. |
 
 Deterministic runners support Claude, Codex, and OpenCode; Pi and DeepSeek report `runner-unavailable`. `review`, inception checks, Gear-3 autopilot, and Gear-4 `loop-engineer` run on Linux and macOS only. Native hooks and model selection depend on the host; use `check` and `review` as explicit verification gates.
 
@@ -104,6 +105,8 @@ redacted by default (`log-mode: safe`). These skills reach services outside your
 |---|---|---|
 | `/steepy-apex:brainstorm` in autopilot drive | The harness named in the run contract: Claude Code, Codex, or OpenCode | Phase prompts and repository content go to that harness's model provider, for example OpenAI through Codex. |
 | `/steepy-apex:check` | Public model pages from OpenAI and Anthropic, plus `opencode models` when OpenCode is installed | Requests for the current model list, used to verify the model table. No project data is sent. |
+| `/steepy-apex:implement` at Gear 3 | osv.dev or the package registry, through the dependency scanners installed on your machine | Package names and versions from each lockfile the branch changes, only when it changes one. Your source code is not sent. |
+| `/steepy-apex:security` | osv.dev or the package registry, through the dependency scanners installed on your machine | Package names and versions from every lockfile in the project, or under the path you name. Your source code is not sent. |
 | `/steepy-apex:review` | GitHub, through Git and the `gh` CLI | Your branch and a pull request to `main`, only after you confirm. |
 | `/steepy-apex:inception` | Official project documentation and package registries, reached through your harness and the approved tools; Git hosting only after your authorization | Research queries and installs. Pushes or repository creation only after you authorize each one. |
 

@@ -175,7 +175,8 @@ value, drive mode says *who pushes the button between phases*. Gear 3 only:
   are recorded. This governs eager upstream context, not repository authorization: source files
   needed to implement, test, or verify work remain normally discoverable and readable. Review uses
   the attributed criteria-only `success-criteria.md`, exact `task-result-index.md` projection (v2 JSON in autopilot; `- Task` bullets in manual drive), and
-  canonical aggregate `branch-diff.txt`; a full spec is never a required review-criteria input.
+  canonical aggregate `branch-diff.txt`; regular Gear-3 review also reads the security review report as
+  a fourth input. A full spec is never a required review-criteria input.
   The conductor derives both of those artifacts itself before the review manifest — the criteria
   from the spec's single `## Success criteria` heading, the diff from the run's recorded `BASELINE`
   commit — so the review gate never depends on a child having written derived evidence, and a
@@ -275,8 +276,9 @@ spec; glossary write-backs keep the recurrence test only.
    project bootstrap remains navigation-only and never authors authorization.
 2. Doc and reality never diverge silently.
 3. Every recurring resolved GAP grows the hub.
-4. Subagent reviewers are paid only in gear 3, and only on the **code diff** (per-task +
-   whole-branch); prose artifacts use a human gate, not a subagent. `validate-hub` (deterministic)
+4. Subagent reviewers are paid only in gear 3, and only on the **code diff** (per-task, security and
+   whole-branch), or when the user runs the
+   on-demand `security` command; prose artifacts use a human gate, not a subagent. `validate-hub` (deterministic)
    always runs. The whole-branch final review is also paid at the end of a loop (endgame), in
    addition to gear 3.
 5. No gear starts without human ratification — the gear-aware workflow that computes the gear
@@ -304,8 +306,9 @@ single `standards/<surface>.md` file.
 
 ## Review architecture (gear 3)
 
-A reviewer that reads the **code diff** — the per-task `task-reviewer` and the whole-branch
-`final-review` — catches defects no other gate can, so both stay as subagents. A reviewer that reads
+The three code-diff reviewers read the **code diff**: the per-task `task-reviewer`,
+`security-review` and the whole-branch `final-review`. They catch defects no other gate can, so all
+three stay as subagents. A reviewer that reads
 a **prose artifact** (the spec, the plan) cannot be backstopped by the downstream code reviewers:
 those validate the code *against* the spec, so a wrong requirement is approved as faithfully built.
 Prose therefore gets a stronger-per-token net — an inline self-review plus a **human gate** on the
@@ -314,9 +317,11 @@ written artifact — not another subagent.
 - `brainstorm` — self-review + human gate on the written spec; no `spec-reviewer` subagent.
 - `plan` — self-review + human gate on the written plan (blocking in manual drive; see
   "Drive modes (gear 3)"); no `plan-reviewer` subagent.
-- `implement` — `final-review` (whole-branch) always runs; the per-task `task-reviewer` runs **only
-  when the task carries real judgement**. Skip it for a purely mechanical/transcription task whose
-  exact code the plan already specifies — the whole-branch review is the net.
+- `implement` — the dependency scan and the security review always run before `final-review`
+  (whole-branch), and rerun after a final fix that touches dependencies or checklist-category code;
+  the per-task `task-reviewer` runs **only when the task carries real judgement**. Skip it for a
+  purely mechanical/transcription task whose exact code the plan already specifies — the
+  whole-branch review is the net.
 - `review` — self-verifies each success criterion from real command output + `validate-hub`; no
   `evidence-reviewer` or evidence-collector subagent. A deterministic inline script streams verbatim
   command output to the current run's evidence artifact and returns a bounded receipt to model
@@ -383,7 +388,7 @@ is reachable from its SKILL.md.
 ## Multi-harness distribution
 
 Steepy Apex ships as one **shared canonical core + native adapters** for Claude Code,
-Codex, OpenCode, Pi, and DeepSeek Harness: the ten skills in `skills/` are the single source of behavior,
+Codex, OpenCode, Pi, and DeepSeek Harness: the eleven skills in `skills/` are the single source of behavior,
 served verbatim to every harness; per-harness manifests and thin runtime adapters
 (`adapters/**`) do the wiring. Core-portability rules:
 

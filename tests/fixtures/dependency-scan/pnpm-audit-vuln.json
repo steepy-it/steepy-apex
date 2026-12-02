@@ -1,0 +1,54 @@
+{
+  "actions": [],
+  "advisories": {
+    "1095097": {
+      "findings": [
+        { "version": "7.22.5", "paths": [".>@babel/traverse"] }
+      ],
+      "id": 1095097,
+      "title": "Babel vulnerable to arbitrary code execution when compiling specifically crafted malicious code",
+      "module_name": "@babel/traverse",
+      "vulnerable_versions": "<7.23.2",
+      "patched_versions": ">=7.23.2",
+      "severity": "critical",
+      "cwe": ["CWE-184", "CWE-697"],
+      "github_advisory_id": "GHSA-67hx-6x53-jw92",
+      "url": "https://github.com/advisories/GHSA-67hx-6x53-jw92"
+    },
+    "1099999": {
+      "findings": [
+        { "version": "1.0.0", "paths": [".>evil-pkg"] }
+      ],
+      "id": 1099999,
+      "title": "Malware in evil-pkg",
+      "module_name": "evil-pkg",
+      "vulnerable_versions": ">=0",
+      "patched_versions": "<0.0.0",
+      "severity": "critical",
+      "cwe": ["CWE-506"],
+      "url": "https://www.npmjs.com/advisories/1099999"
+    },
+    "1106913": {
+      "findings": [
+        { "version": "4.17.20", "paths": [".>lodash"] }
+      ],
+      "id": 1106913,
+      "title": "Command Injection in lodash",
+      "module_name": "lodash",
+      "vulnerable_versions": "<4.17.21",
+      "patched_versions": ">=4.17.21",
+      "severity": "high",
+      "cwe": ["CWE-77", "CWE-94"],
+      "github_advisory_id": "GHSA-35jh-r3h4-6jhm",
+      "url": "https://github.com/advisories/GHSA-35jh-r3h4-6jhm"
+    }
+  },
+  "muted": [],
+  "metadata": {
+    "vulnerabilities": { "info": 0, "low": 0, "moderate": 0, "high": 1, "critical": 2 },
+    "dependencies": 3,
+    "devDependencies": 0,
+    "optionalDependencies": 0,
+    "totalDependencies": 3
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "dependencies": [
+    {
+      "name": "click",
+      "version": "8.1.7",
+      "vulns": []
+    },
+    {
+      "name": "flask-cors",
+      "version": "4.0.0",
+      "vulns": [
+        {
+          "id": "GHSA-84pr-m4jr-85g5",
+          "fix_versions": ["4.0.1"],
+          "aliases": ["CVE-2024-1681"],
+          "description": "corydolphin/flask-cors is vulnerable to log injection when the log level is set to debug."
+        }
+      ]
+    },
+    {
+      "name": "jinja2",
+      "version": "3.1.4",
+      "vulns": [
+        {
+          "id": "GHSA-q2x7-8rv6-6q7h",
+          "fix_versions": ["3.1.5"],
+          "aliases": ["CVE-2024-56326"],
+          "description": "An oversight in how the Jinja sandboxed environment detects calls to str.format allows a sandbox breakout."
+        },
+        {
+          "id": "GHSA-q2x7-8rv6-6q7h",
+          "fix_versions": ["3.1.5"],
+          "aliases": ["CVE-2024-56326"],
+          "description": "An oversight in how the Jinja sandboxed environment detects calls to str.format allows a sandbox breakout."
+        }
+      ]
+    },
+    {
+      "name": "requests",
+      "version": "2.31.0",
+      "vulns": [
+        {
+          "id": "PYSEC-2024-60",
+          "fix_versions": ["2.32.0"],
+          "aliases": ["CVE-2024-35195", "GHSA-9wx4-h78v-vm56"],
+          "description": "Requests Session object does not verify requests after making first request with verify=False."
+        }
+      ]
+    }
+  ],
+  "fixes": []
+}

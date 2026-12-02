@@ -21,9 +21,24 @@ A spec is prose: the downstream code reviewers validate code *against* it, so th
 Wait for the response. The human gate includes validating that the spec has exactly one `Feature complexity` field with an allowed value. On requested changes, edit the spec and re-run the Step 5.5 self-review. Proceed to handoff only once the user approves.
 
 On that gear-3 human approval, record the ratification, approval and completed self-review/hub gate,
-then publish the spec workflow header as `status: READY`. For gear 2, publish only after both
+then publish the spec workflow header as `status: READY`, but only after the dependency scan preflight below
+is settled. For gear 2, publish only after both
 Step 5.5 and Step 6 succeed (its human gate is intentionally skipped). Interruption before those
 gates complete leaves the spec `DRAFT`. This fresh producer consumes no historical input.
+
+#### Dependency scan preflight (gear 3, on approval)
+
+Once the user approves the spec, and before the spec is published `READY` and before the drive-mode question:
+
+1. Run `node <engine-root>/scripts/dependency-scan.mjs preflight --repo-root .`. It runs no scan and makes no network call.
+2. `allCovered: true` → ask nothing.
+3. Otherwise show each uncovered ecosystem with its files and install suggestions, osv-scanner first, and ask once:
+   - **install and recheck** → the user installs a tool, or you run the suggested command only on the user's explicit request; then rerun the preflight.
+   - **proceed without** → add `## Dependency scan preflight` to the spec with the single line `- **Unverified ecosystems accepted:** <comma-separated ecosystem names>`.
+   - **stop** → leave the spec `DRAFT`.
+4. Ask this once per run and never remembered across runs. steepy-apex never installs anything on its own.
+
+The preflight belongs to the gear-3 approval, not to the drive choice; gears 1-2 ask nothing new.
 
 #### Drive mode (gear 3, on approval)
 

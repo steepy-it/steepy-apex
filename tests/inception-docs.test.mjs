@@ -78,9 +78,9 @@ test('standards carry the inception pointers', () => {
   assert.match(scripts, /`\.apex\/inception` receives the same exclusion as `\.apex\/work`/);
   assert.match(scripts, /exits 0 \(coherent\/no-hub\/pre-hub inception run\)/);
   assert.match(templates, /Inception renders no template and nothing renders into `\.apex\/inception\/`/);
-  assert.match(tests, /ten-skill/);
-  assert.doesNotMatch(tests, /nine-skill/);
-  assert.match(conventions, /the ten skills in `skills\/`/);
+  assert.match(tests, /eleven-skill/);
+  assert.doesNotMatch(tests, /\bten-skill/);
+  assert.match(conventions, /the eleven skills in `skills\/`/);
 });
 
 test('GC8: budgeted standards stay within 150 lines', () => {
@@ -139,12 +139,12 @@ test('workflow doc places inception before the hub and outside the gears', () =>
   assert.match(section, /\[inception guide\]\(inception\.md\)/);
 });
 
-test('architecture doc counts ten skills, lists the helper, and has the effects row', () => {
+test('architecture doc counts eleven skills, lists the helper, and has the effects row', () => {
   const architecture = read('docs', 'architecture.md');
-  assert.match(architecture, /the 10 skills/);
+  assert.match(architecture, /the 11 skills/);
   assert.doesNotMatch(architecture, /\bnine\b/i);
-  assert.match(architecture, /registers ten `steepy-apex-<skill>` commands/);
-  assert.match(architecture, /ten `steepy-<skill>` commands/);
+  assert.match(architecture, /registers eleven `steepy-apex-<skill>` commands/);
+  assert.match(architecture, /eleven `steepy-<skill>` commands/);
   assert.match(architecture, /\| `inception-state\.mjs` \|/);
   assert.match(architecture, /\| Inception \| Writes `\.apex\/inception\/` and the application's files; runs the approved tools \(installs, generators, builds, tests\); may reach official sources and package registries; remote operations only after explicit authorization\. \|/);
   assert.doesNotMatch(read('docs', 'installation.md'), /\bnine\b/i);
@@ -185,16 +185,16 @@ test('inception guide covers the flow, helper, harnesses, and limits', () => {
   }
 });
 
-test('community and security copy count ten skills with inception first', () => {
+test('community and security copy count eleven skills with inception first', () => {
   const community = read('COMMUNITY_SUBMISSION.md');
-  assert.match(community, /- Ten canonical skills: `\/steepy-apex:inception`, `\/steepy-apex:init`/);
+  assert.match(community, /- Eleven canonical skills: `\/steepy-apex:inception`, `\/steepy-apex:init`/);
   assert.match(community, /\*\*Command-family effects matrix:\*\*[^\n]*inception runs/);
   assert.match(read('SECURITY.md'), /inception runs[^\n]*\n?[^\n]*native\s+installation\/canaries|native\s+installation\/canaries[^\n]*inception runs|inception runs/);
 });
 
-test('RELEASE.md confirms ten commands including inception', () => {
+test('RELEASE.md confirms eleven commands including inception', () => {
   const release = read('RELEASE.md');
-  assert.match(release, /Confirm all ten commands:/);
+  assert.match(release, /Confirm all eleven commands:/);
   assert.match(release, /```text\n\/steepy-apex:inception\n\/steepy-apex:init\n/);
 });
 
