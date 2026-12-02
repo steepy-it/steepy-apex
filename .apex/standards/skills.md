@@ -9,7 +9,7 @@
   short-circuit Gear 2 through brainstorm → implement, run Gear 3 through brainstorm → plan →
   implement → review, and assign Gear 4 to `loop-engineer`; standalone hub-aware skills are `init`,
   `new-surface`, `check`, and additive/re-runnable `discovery`; `inception` is pre-hub (conventions.md → "Inception (pre-hub)"). Chain skills carry gear-0, a checklist,
-  and the locked Model Selection block; `discovery` has its own prose dispatch policy; inception research and bootstrap delegate when available, one persisted unit at a time; the other standalone skills do not dispatch.
+  and the locked Model Selection block; `discovery` has its own prose dispatch policy; inception research and bootstrap delegate when available, one persisted unit at a time; `security` dispatches one area researcher and one area verifier at a time, only when the user runs it; the other standalone skills do not dispatch.
 - Does NOT own: the engine scripts they call (→ `scripts`) or the markdown templates they copy
   (→ `templates`).
 - Exemplar: `skills/init/SKILL.md`

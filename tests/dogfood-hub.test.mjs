@@ -876,3 +876,11 @@ test('user docs explain the security review, its privacy note and the upgrade ca
   assert.match(installation, /missing security reviewer gate/);
   assert.doesNotMatch(workflow + architecture + installation, /\.apex\/work\/(?:specs|plans|tasks)\/[^\s`]*\]\(/);
 });
+
+test('hub states the on-demand security dispatch rule', () => {
+  assert.match(readStable('.apex', 'conventions.md'), /or when the user runs the\s+on-demand `security` command/);
+  assert.match(
+    readStable('.apex', 'standards', 'skills.md'),
+    /`security` dispatches one area researcher and one area verifier at a time, only when the user runs it/,
+  );
+});

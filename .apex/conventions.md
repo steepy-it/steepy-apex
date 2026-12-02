@@ -277,7 +277,8 @@ spec; glossary write-backs keep the recurrence test only.
 2. Doc and reality never diverge silently.
 3. Every recurring resolved GAP grows the hub.
 4. Subagent reviewers are paid only in gear 3, and only on the **code diff** (per-task, security and
-   whole-branch); prose artifacts use a human gate, not a subagent. `validate-hub` (deterministic)
+   whole-branch), or when the user runs the
+   on-demand `security` command; prose artifacts use a human gate, not a subagent. `validate-hub` (deterministic)
    always runs. The whole-branch final review is also paid at the end of a loop (endgame), in
    addition to gear 3.
 5. No gear starts without human ratification — the gear-aware workflow that computes the gear
