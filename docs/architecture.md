@@ -348,7 +348,8 @@ disable collection explicitly.
 ## Trust & safety
 
 steepy-apex has zero third-party runtime dependencies: its scripts and adapters use Node
-built-ins. It is not globally offline or repository-only: effects depend on the command.
+built-ins. It never installs a program: the ones it calls (Git, the host harness, the dependency
+scanners) must already be on the machine. It is not globally offline or repository-only: effects depend on the command.
 
 ### Command-family effects matrix
 

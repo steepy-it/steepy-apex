@@ -34,7 +34,8 @@ reads–writes–subprocesses–temporary state–providers/network. Local valid
 scaffolding differ from session-store reporting, version transactions, workflow
 controllers, release-evidence validation, live model-mapping verification, and native
 installation/canaries. The project has zero third-party runtime dependencies, but some
-families intentionally invoke Git, npm, a provider catalog, or a host harness.
+families intentionally invoke Git, npm, a provider catalog, a host harness, or a dependency
+scanner that is already installed.
 
 ## Navigating the code
 
