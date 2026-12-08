@@ -14,7 +14,7 @@
   <img alt="license Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-4A515B?style=flat-square&labelColor=1B3149">
 </p>
 
-steepy-apex is a plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness. It keeps your project's rules in a versioned `.apex/` hub of Markdown docs, checks that the hub's links and code references still resolve, and sizes the workflow to each task.
+**Your codebase's rules, followed by every AI coding agent: for web and mobile apps.** steepy-apex is a plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness. It keeps those rules in a versioned `.apex/` hub of Markdown docs, checks that the hub's links and code references still resolve, and sizes the workflow to each coding task.
 
 The generated instructions send your agent to the hub before each task: your conventions, vocabulary, and which specialist agent owns each code area. Started through `/steepy-apex:brainstorm`, a fix the hub's rules already decide goes straight to an edit; a risky change goes through spec, plan, implement, and review.
 
@@ -23,11 +23,11 @@ The generated instructions send your agent to the hub before each task: your con
 ## Why steepy-apex
 
 - **One source for every agent on the team.** `init` writes a shared `AGENTS.md`, a `CLAUDE.md` that imports it, and specialist agents for Claude Code, Codex, and OpenCode from one project model. Teammates on different agents follow the same rules.
-- **Docs that fail loudly when they drift.** The hub linter reports docs that nothing links to, broken links, agents missing from the routing table, and cited file paths that no longer exist. In Claude Code it also runs as a Stop hook at the end of every turn; in Codex it depends on the Codex version.
+- **Docs that fail loudly when they drift from the code.** The hub linter reports docs that nothing links to, broken links, agents missing from the routing table, and cited file paths that no longer exist. In Claude Code it also runs as a Stop hook at the end of every turn; in Codex it depends on the Codex version.
 - **Process sized to the task.** `brainstorm` checks each task against the hub and picks one of four process levels (gears), from a direct edit to a bounded autonomous loop you authorize. Where the agent allows it, each task runs on a [model tier matched to its difficulty](docs/workflow.md#model-selection).
 - **Plain files, no service.** The hub is Markdown in your Git history, reviewable in pull requests. No server, no telemetry, zero third-party runtime dependencies.
 
-**When it is not the right tool:** a small script, or a project where one hand-kept `AGENTS.md` is enough. `init` auto-detects project areas (surfaces) only in JavaScript and TypeScript workspaces; other stacks declare them during setup. `review`, inception checks, autopilot, and Gear-4 loops need Linux or macOS, not Windows; autopilot and Gear-4 also need Claude Code, Codex, or OpenCode.
+**When it is not the right tool:** a project that is not software, such as writing, research, or business documents; a small script; or a project where one hand-kept `AGENTS.md` is enough. `init` auto-detects project areas (surfaces) only in JavaScript and TypeScript workspaces; other stacks declare them during setup. `review`, inception checks, autopilot, and Gear-4 loops need Linux or macOS, not Windows; autopilot and Gear-4 also need Claude Code, Codex, or OpenCode.
 
 ## Quick start
 

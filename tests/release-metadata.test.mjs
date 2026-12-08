@@ -640,7 +640,7 @@ test('COMMUNITY_SUBMISSION.md contains marketplace review copy and safety disclo
   for (const required of [
     'steepy-apex',
     'steepy-it',
-    'Your AI documentation stops rotting',
+    "Your codebase's rules, followed by every AI coding agent",
     'claude.ai/directory/manage',
     '`claude-directory`',
     'five native harnesses',

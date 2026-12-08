@@ -25,6 +25,10 @@
   your machine. Your source code is not sent.
 - The security audit prompts are adapted from Anthropic's MIT-licensed
   `claude-code-security-review`; the license notice is in `NOTICE`.
+- The README, the plugin manifests and the marketplace entries now open with "Your codebase's
+  rules, followed by every AI coding agent: for web and mobile apps." Six new search keywords:
+  `ai-coding-agents`, `software-development`, `web-development`, `mobile-development`,
+  `claude-code`, `codex`.
 
 ## v1.3.3 (2026-11-17)
 

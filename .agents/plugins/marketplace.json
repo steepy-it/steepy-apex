@@ -1,6 +1,6 @@
 {
   "name": "steepy-apex",
-  "description": "Steepy plugin marketplace: scaffold and lint a governed context-engineering hub (.apex/ DAG + routing) into any repo.",
+  "description": "Steepy plugin marketplace: steepy-apex. Your codebase's rules, followed by every AI coding agent: for web and mobile apps.",
   "owner": {
     "name": "steepy-it",
     "email": "info@steepy.it"
@@ -9,7 +9,7 @@
     {
       "name": "steepy-apex",
       "source": "./",
-      "description": "A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps your project's rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each task."
+      "description": "Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task."
     }
   ]
 }

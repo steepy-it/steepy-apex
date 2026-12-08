@@ -11,13 +11,13 @@
 
 ## Short description
 
-A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps your project's rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each task.
+Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.
 
 ## Positioning
 
-Your AI documentation stops rotting.
+Your codebase's rules, followed by every AI coding agent: for web and mobile apps.
 
-steepy-apex creates a navigable `.apex/` documentation graph, routes work by surface, and validates that the graph remains coherent as the project evolves.
+steepy-apex is for web and mobile apps built with AI coding agents. It writes your codebase's rules into a navigable `.apex/` hub next to the code, routes each coding task to the specialist agent that owns that code area, and checks that the hub's links and code references still resolve as the project evolves.
 
 ## What the plugin includes
 
