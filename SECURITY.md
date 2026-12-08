@@ -12,7 +12,10 @@ You can expect an acknowledgment within a few days — this is a solo-maintained
 
 ## Scope
 
-steepy-apex uses Node.js built-ins with zero third-party runtime dependencies. Effects are
+steepy-apex uses Node.js built-ins with zero third-party runtime dependencies. It calls only
+programs already on the machine (Git, the harness CLI and, for the security review, osv-scanner or
+the ecosystem's audit command) and never installs one: a dependency file it cannot check is
+reported as not verified. Effects are
 command-specific rather than globally local, offline, or repository-only. See the
 [Command-family effects matrix](docs/architecture.md#command-family-effects-matrix): filesystem reads–writes–subprocesses–temporary
 state–providers/network differ between local validation/scaffolding, session-store and
