@@ -1,6 +1,6 @@
 # Final Review Prompt (steepy)
 
-After the last task, if your harness provides a task/subagent tool, dispatch a fresh reviewer for the
+After the security review approves, if your harness provides a task/subagent tool, dispatch a fresh reviewer for the
 whole branch before handing off to the `review` skill (invoke it the way your harness invokes skills). In autopilot, pass the validated
 final-review manifest path as the sole file-inventory reference. Its `required` inventory is exactly the success-criteria source, task-result index, aggregate branch diff, and relevant standards. The success-criteria source is the deterministic task-local criteria-only artifact, never the full spec.
 Otherwise perform this review in a fresh dedicated pass over the same inputs and record the

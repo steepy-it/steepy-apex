@@ -1,0 +1,57 @@
+{
+  "schema": {
+    "version": "preview"
+  },
+  "vulnerabilities": [
+    {
+      "dependency": {
+        "name": "requests",
+        "version": "2.31.0"
+      },
+      "id": "GHSA-9wx4-h78v-vm56",
+      "display_id": "GHSA-9wx4-h78v-vm56",
+      "aliases": ["CVE-2024-35195"],
+      "fix_versions": ["2.32.0"]
+    },
+    {
+      "dependency": {
+        "name": "jinja2",
+        "version": "3.1.4"
+      },
+      "id": "GHSA-q2x7-8rv6-6q7h",
+      "display_id": "GHSA-q2x7-8rv6-6q7h",
+      "aliases": ["CVE-2024-56326"],
+      "fix_versions": ["3.1.5"]
+    },
+    {
+      "dependency": {
+        "name": "requests",
+        "version": "2.31.0"
+      },
+      "id": "PYSEC-2024-60",
+      "display_id": "PYSEC-2024-60",
+      "aliases": ["CVE-2024-35195", "GHSA-9wx4-h78v-vm56"],
+      "fix_versions": ["2.32.0"]
+    },
+    {
+      "dependency": {
+        "name": "urllib3",
+        "version": "1.26.18"
+      },
+      "id": "GHSA-34jh-p97f-mpxf",
+      "display_id": "GHSA-34jh-p97f-mpxf",
+      "aliases": ["CVE-2024-37891"],
+      "fix_versions": ["2.2.2", "1.26.19"]
+    },
+    {
+      "dependency": {
+        "name": "evil-py",
+        "version": "0.1.0"
+      },
+      "id": "PYSEC-2025-42",
+      "display_id": "PYSEC-2025-42",
+      "aliases": [],
+      "fix_versions": []
+    }
+  ]
+}

@@ -4,8 +4,11 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { beginReview, checkReview, inspectReview, parseReviewerResponse, verifyImplementReviews, captureRetainedApproval, setReviewReference } from '../scripts/reviewer-response.mjs';
 import { beginTask, recordTaskResult, projectTaskResults } from '../scripts/task-results.mjs';
+import { dependencyFilesDigest, writeDependencyScanArtifact } from '../scripts/dependency-scan.mjs';
+import { observeSource } from '../scripts/source-observation.mjs';
 
 function fixture(fn) {
   const root = mkdtempSync(join(tmpdir(), 'steepy-reviewer-response-'));
@@ -40,6 +43,31 @@ function fixture(fn) {
     };
     fn({ root, state, config, put, report, issues, dir, envelope, git, record, planPath, taskReport });
   } finally { rmSync(root, { recursive: true, force: true }); }
+}
+
+// Writes the dependency scan of the current source, as the scan script would.
+function writeScan(root, path) {
+  const base = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+  writeDependencyScanArtifact(root, path, { version: 1, base, head: 'working tree', sourceSnapshot: observeSource(root).digest,
+    dependencyFilesDigest: dependencyFilesDigest(root), dependencyChanged: false, units: [], findings: [] });
+}
+function securityConfigFor({ config, dir }, { attempt = config.attempt, iteration = 1 } = {}) {
+  return { runId: config.runId, attempt, iteration, task: 'security', report: `${dir}/security-review.md`,
+    issues: `${dir}/security-review-issues.md`, scan: `${dir}/dependency-scan.md` };
+}
+const securityStateFor = ({ dir }, { attempt, iteration }) => `${dir}/security-review-guard-attempt-${attempt}-iteration-${iteration}`;
+// Scans the current source, then records one security review over that scan.
+function securityGate(ctx, { attempt = ctx.config.attempt, iteration = 1, status = 'APPROVED' } = {}) {
+  const config = securityConfigFor(ctx, { attempt, iteration });
+  const state = securityStateFor(ctx, config);
+  writeScan(ctx.root, config.scan);
+  beginReview(ctx.root, state, config);
+  ctx.put(config.report, status === 'APPROVED'
+    ? '# Security review\n**Approved** — no dependency risk found.\n\n## For the human\nNothing to act on.\n' : 'Issues found.\n');
+  if (status === 'ISSUES_FOUND') ctx.put(config.issues, 'Pin the vulnerable package.\n');
+  const artifact = status === 'ISSUES_FOUND' ? config.issues : config.report;
+  assert.equal(checkReview(ctx.root, state, `status: ${status}\nartifact: ${artifact}\nsignals: review:clean\n`).status, status);
+  return { state, config };
 }
 
 for (const removed of ['src', 'src/legacy']) {
@@ -177,7 +205,8 @@ test('v2 task approval binds its execution and cannot approve a later fix', () =
   put('code.js', 'later fix\n'); put(taskReport, 'Fixed implementation.\n');
   recordTaskResult(root, second, `status: DONE\nartifact: ${taskReport}\nsignals: none\n`);
   const finalState = `${dir}/final-review-guard-attempt-3-iteration-1`;
-  put(indexPath, `# Results\nReviewer gate Task 4: ${state}\nReviewer gate final: ${finalState}\n`);
+  const security = securityGate({ root, dir, config, put });
+  put(indexPath, `# Results\nReviewer gate Task 4: ${state}\nReviewer gate security: ${security.state}\nReviewer gate final: ${finalState}\n`);
   projectTaskResults(root, { indexPath, states: [second] });
   assert.throws(() => beginReview(root, finalState, { runId: config.runId, attempt: 3, iteration: 1, task: 'final',
     report: `${dir}/final-review.md`, issues: `${dir}/final-review-issues.md`, plan: planPath, index: indexPath }), /does not approve current execution/);
@@ -326,7 +355,8 @@ test('final begin over a bullet-only index is refused', () => fixture(({ root, s
   beginReview(root, state, { ...config, execution }); put(report, 'Approved.\n');
   assert.equal(checkReview(root, state, envelope()).accepted, true);
   const indexPath = `${dir}/task-result-index.md`, finalState = `${dir}/final-review-guard-attempt-3-iteration-1`;
-  put(indexPath, `# Results\n- Task 4: DONE; artifact: ${dir}/task-4-report.md; changed-paths: code.js; signals: none\nReviewer gate Task 4: ${state}\nReviewer gate final: ${finalState}\n`);
+  const security = securityGate({ root, dir, config, put });
+  put(indexPath, `# Results\n- Task 4: DONE; artifact: ${dir}/task-4-report.md; changed-paths: code.js; signals: none\nReviewer gate Task 4: ${state}\nReviewer gate security: ${security.state}\nReviewer gate final: ${finalState}\n`);
   assert.throws(() => beginReview(root, finalState, { ...config, task: 'final', iteration: 1, report: `${dir}/final-review.md`,
     issues: `${dir}/final-review-issues.md`, plan: planPath, index: indexPath }), /required v2 task result receipts are missing/);
   assert.throws(() => readFileSync(join(root, `${finalState}-baseline.json`)), /ENOENT/);
@@ -343,9 +373,10 @@ function handoffFixture(fn, { planText } = {}) {
     put(`${dir}/context/phase-implement-attempt-3.json`, JSON.stringify({ runId: config.runId, attempt: 3, scope: { phase: 'implement', role: 'implement' }, contract: { taskResultProtocol: 2 } }));
     const e1 = record();
     beginReview(root, state, { ...config, execution: e1 }); put(report, 'Approved.\n'); checkReview(root, state, envelope());
+    const security = securityGate(ctx);
     const finalState = `${dir}/final-review-guard-attempt-3-iteration-1`;
     const finalConfig = { ...config, task: 'final', iteration: 1, report: `${dir}/final-review.md`, issues: `${dir}/final-review-issues.md`, plan: planPath, index: indexPath };
-    put(indexPath, `# Results\nReviewer gate Task 4: ${state}\nReviewer gate final: ${finalState}\n`);
+    put(indexPath, `# Results\nReviewer gate Task 4: ${state}\nReviewer gate security: ${security.state}\nReviewer gate final: ${finalState}\n`);
     projectTaskResults(root, { indexPath, states: [e1] });
     const index = readFileSync(join(root, indexPath), 'utf8');
     const verify = (extra = {}) => verifyImplementReviews(root, { planPath, indexPath, runId: config.runId, attempt: 3, ...extra });
@@ -353,7 +384,7 @@ function handoffFixture(fn, { planText } = {}) {
       beginReview(root, finalState, finalConfig); put(finalConfig.report, 'Approved.\n');
       checkReview(root, finalState, `status: APPROVED\nartifact: ${finalConfig.report}\nsignals: review:clean\n`);
     };
-    fn({ ...ctx, planPath, indexPath, plan, index, finalState, finalConfig, verify, approveFinal, e1 });
+    fn({ ...ctx, planPath, indexPath, plan, index, finalState, finalConfig, verify, approveFinal, e1, security });
   });
 }
 
@@ -378,8 +409,9 @@ function executionChainFixture(fn) {
     put('fixed-source', 'fixed work'); put(taskReport, 'Fixed implementation.'); recordTaskResult(root, second, taskResponse);
     beginReview(root, state, { ...config, execution: second }); put(report, 'Approved latest execution.');
     checkReview(root, state, `status: APPROVED\nartifact: ${report}\nsignals: review:clean\n`);
+    const security = securityGate(ctx);
     const finalState = `${dir}/final-review-guard-attempt-3-iteration-1`, finalReport = `${dir}/final-review.md`;
-    put(indexPath, `# Results\nReviewer gate Task 4: ${state}\nReviewer gate final: ${finalState}\n`);
+    put(indexPath, `# Results\nReviewer gate Task 4: ${state}\nReviewer gate security: ${security.state}\nReviewer gate final: ${finalState}\n`);
     projectTaskResults(root, { indexPath, states: [second] });
     beginReview(root, finalState, { ...config, task: 'final', iteration: 1, report: finalReport,
       issues: `${dir}/final-review-issues.md`, plan: planPath, index: indexPath });
@@ -506,3 +538,159 @@ test('reference binding creates exactly one reference and preserves CRLF on repl
   assert.ok(text.includes(`Reviewer gate final: ${next}\r\n`));
   assert.equal(text.replace(/\r\n/g, '').includes('\n'), false);
 }));
+
+// Security review gate: one whole-branch security review over the run's dependency scan.
+
+test('security begin refuses a dependency scan of another source and creates no baseline', () => fixture((ctx) => {
+  const { root, put } = ctx;
+  const config = securityConfigFor(ctx), state = securityStateFor(ctx, config);
+  writeScan(root, config.scan);
+  put('code.js', 'changed after the scan\n');
+  assert.throws(() => beginReview(root, state, config),
+    { message: 'dependency scan does not match the current source; rerun the dependency scan' });
+  assert.throws(() => readFileSync(join(root, `${state}-baseline.json`)), /ENOENT/);
+}));
+
+test('security review binds security-review.md, security-review-issues.md and the run dependency scan', () => fixture((ctx) => {
+  const { root, dir, put, config: taskConfig, record } = ctx;
+  const config = securityConfigFor(ctx), state = securityStateFor(ctx, config);
+  writeScan(root, config.scan);
+  const execution = record();
+  const { scan, ...withoutScan } = config;
+  for (const [invalid, message] of [
+    [{ ...config, report: `${dir}/final-review.md` }, /wrong review artifact paths/],
+    [{ ...config, issues: `${dir}/security-issues.md` }, /wrong review artifact paths/],
+    [withoutScan, /invalid security dependency scan binding/],
+    [{ ...config, scan: `${dir}/dependency-scan-2.md` }, /invalid security dependency scan binding/],
+    [{ ...config, scan: '.apex/work/tasks/other/dependency-scan.md' }, /invalid security dependency scan binding/],
+    [{ ...config, execution }, /wrong task execution binding/],
+    [{ ...config, plan: '.apex/work/plans/topic.md', index: `${dir}/task-result-index.md` }, /invalid review handoff paths/],
+  ]) assert.throws(() => beginReview(root, state, invalid), message);
+  assert.throws(() => beginReview(root, `${dir}/task-4-review-guard-attempt-3-iteration-2`, { ...taskConfig, execution, scan }),
+    /invalid security dependency scan binding/);
+  assert.throws(() => beginReview(root, `${dir}/final-review-guard-attempt-3-iteration-1`, { ...taskConfig, task: 'final', iteration: 1,
+    report: `${dir}/final-review.md`, issues: `${dir}/final-review-issues.md`, scan }), /invalid security dependency scan binding/);
+  assert.throws(() => readFileSync(join(root, `${state}-baseline.json`)), /ENOENT/);
+
+  const baseline = beginReview(root, state, config);
+  // For a security review the baseline's implementation field is the scan digest.
+  assert.equal(baseline.implementation, createHash('sha256').update(readFileSync(join(root, config.scan))).digest('hex'));
+  put(config.report, 'Issues found.\n'); put(config.issues, 'Pin the vulnerable package.\n');
+  assert.equal(checkReview(root, state, `status: APPROVED\nartifact: ${config.issues}\nsignals: review:clean\n`).status, 'BLOCKED');
+  const next = securityConfigFor(ctx, { iteration: 2 }), nextState = securityStateFor(ctx, next);
+  beginReview(root, nextState, next);
+  assert.equal(checkReview(root, nextState, `status: ISSUES_FOUND\nartifact: ${config.issues}\nsignals: review:critical\n`).status, 'ISSUES_FOUND');
+  assert.equal(inspectReview(root, nextState).status, 'ISSUES_FOUND');
+}));
+
+test('a dependency scan edit during the security review blocks', () => fixture((ctx) => {
+  const { root, put } = ctx;
+  const config = securityConfigFor(ctx), state = securityStateFor(ctx, config);
+  writeScan(root, config.scan);
+  beginReview(root, state, config);
+  put(config.report, 'Approved.\n');
+  put(config.scan, `${readFileSync(join(root, config.scan), 'utf8')}edited during review\n`);
+  const blocked = checkReview(root, state, `status: APPROVED\nartifact: ${config.report}\nsignals: review:clean\n`);
+  assert.equal(blocked.status, 'BLOCKED');
+  assert.equal(blocked.reason, 'cannot safely observe review repository or artifacts');
+  assert.throws(() => inspectReview(root, state), { message: 'reviewed dependency scan changed' });
+
+  const approved = securityGate(ctx, { iteration: 2 });
+  assert.equal(inspectReview(root, approved.state).accepted, true);
+  put(config.scan, `${readFileSync(join(root, config.scan), 'utf8')}edited after review\n`);
+  assert.equal(inspectReview(root, approved.state).status, 'BLOCKED');
+}));
+
+test('the active security reference advances after a rerun without rewriting earlier guard evidence', () => fixture((ctx) => {
+  const { root, dir, put } = ctx;
+  const indexPath = `${dir}/task-result-index.md`;
+  put(indexPath, '# Results\n');
+  const first = securityGate(ctx, { status: 'ISSUES_FOUND' });
+  assert.equal(setReviewReference(root, { indexPath, state: first.state }).changed, true);
+  assert.equal(setReviewReference(root, { indexPath, state: first.state }).changed, false);
+  const evidence = ['baseline', 'original'].map((stage) => readFileSync(join(root, `${first.state}-${stage}.json`)));
+  const second = securityGate(ctx, { iteration: 2 });
+  assert.throws(() => setReviewReference(root, { indexPath, state: second.state }), /refusing overwrite/);
+  assert.equal(setReviewReference(root, { indexPath, state: second.state, previousState: first.state }).changed, true);
+  assert.equal(setReviewReference(root, { indexPath, state: second.state, previousState: first.state }).changed, false);
+  const text = readFileSync(join(root, indexPath), 'utf8');
+  assert.equal(text, `# Results\nReviewer gate security: ${second.state}\n`);
+  ['baseline', 'original'].forEach((stage, i) => assert.deepEqual(readFileSync(join(root, `${first.state}-${stage}.json`)), evidence[i]));
+  assert.throws(() => setReviewReference(root, { indexPath, state: first.state, previousState: second.state }), /must advance/);
+  put(indexPath, `${text}Reviewer gate security: ${first.state}\n`);
+  assert.throws(() => setReviewReference(root, { indexPath, state: securityStateFor(ctx, { attempt: 3, iteration: 3 }), previousState: second.state }),
+    /invalid or duplicate active reviewer reference/);
+}));
+
+test('real CLI begins a security review with --scan', () => fixture((ctx) => {
+  const { root, put } = ctx;
+  const config = securityConfigFor(ctx), state = securityStateFor(ctx, config);
+  const script = new URL('../scripts/reviewer-response.mjs', import.meta.url).pathname;
+  const call = (action, args = [], input = '') => JSON.parse(execFileSync(process.execPath, [script, '--repo-root', root, '--state', state, '--action', action, ...args], { input, encoding: 'utf8' }));
+  writeScan(root, config.scan);
+  call('begin', ['--run-id', config.runId, '--attempt', '3', '--iteration', '1', '--task', 'security', '--report', config.report, '--issues', config.issues, '--scan', config.scan]);
+  put(config.report, 'Approved.\n');
+  assert.equal(call('check', [], `status: APPROVED\nartifact: ${config.report}\nsignals: review:clean\n`).accepted, true);
+  assert.equal(call('inspect').accepted, true);
+}));
+
+const securityGateLine = /^Reviewer gate security: .*\n/m;
+for (const [mutation, message] of [
+  ['missing', 'missing security reviewer gate'],
+  ['duplicate', 'invalid or duplicate reviewer gate reference'],
+  ['issues-found', 'invalid approval evidence for the security review'],
+  ['task-proof', 'invalid approval evidence for the security review'],
+  ['changed-scan', 'dependency scan changed after the security review'],
+  ['changed-dependencies', 'dependency files changed after the security review; rerun the dependency scan and the security review'],
+]) {
+  const mutate = (ctx) => {
+    const { root, put, indexPath, security, state } = ctx;
+    const index = readFileSync(join(root, indexPath), 'utf8');
+    if (mutation === 'missing') put(indexPath, index.replace(securityGateLine, ''));
+    if (mutation === 'duplicate') put(indexPath, index.replace(securityGateLine, (line) => line + line));
+    if (mutation === 'issues-found') {
+      const rerun = securityGate(ctx, { iteration: 2, status: 'ISSUES_FOUND' });
+      setReviewReference(root, { indexPath, state: rerun.state, previousState: security.state });
+    }
+    if (mutation === 'task-proof') put(indexPath, index.replace(securityGateLine, `Reviewer gate security: ${state}\n`));
+    if (mutation === 'changed-scan') put(security.config.scan, `${readFileSync(join(root, security.config.scan), 'utf8')}edited after the security review\n`);
+    if (mutation === 'changed-dependencies') put('package.json', '{ "dependencies": { "left-pad": "1.3.0" } }\n');
+  };
+  test(`final begin refuses a ${mutation} security gate`, () => handoffFixture((ctx) => {
+    mutate(ctx);
+    assert.throws(() => beginReview(ctx.root, ctx.finalState, ctx.finalConfig), { message });
+    assert.throws(() => readFileSync(join(ctx.root, `${ctx.finalState}-baseline.json`)), /ENOENT/);
+  }));
+  test(`verifyImplementReviews refuses a ${mutation} security gate after final approval`, () => handoffFixture((ctx) => {
+    ctx.approveFinal();
+    assert.equal(ctx.verify().status, 'APPROVED');
+    mutate(ctx);
+    assert.throws(() => ctx.verify(), { message });
+  }));
+}
+
+test('the final handoff binds the active security proof', () => handoffFixture((ctx) => {
+  const { root, indexPath, security, approveFinal, verify } = ctx;
+  approveFinal();
+  const rerun = securityGate(ctx, { iteration: 2 });
+  setReviewReference(root, { indexPath, state: rerun.state, previousState: security.state });
+  assert.throws(() => verify(), { message: 'reviewed task handoff changed' });
+}));
+
+for (const [attempt, manifestRunId, expected] of [
+  [2, 'test-run', null],
+  [4, 'test-run', /security reviewer gate is from a future attempt/],
+  [2, null, /missing work artifact/],
+  [2, 'other-run', /reviewer gate run correlation mismatch/],
+]) {
+  test(`verifyImplementReviews checks a security gate from attempt ${attempt} against ${manifestRunId ?? 'no'} manifest`, () => handoffFixture((ctx) => {
+    const { root, dir, put, indexPath, security, approveFinal, verify } = ctx;
+    if (manifestRunId !== null) put(`${dir}/context/phase-implement-attempt-${attempt}.json`, JSON.stringify({ runId: manifestRunId, attempt,
+      scope: { phase: 'implement', role: 'implement' }, contract: { taskResultProtocol: 2 } }));
+    const other = securityGate(ctx, { attempt });
+    put(indexPath, readFileSync(join(root, indexPath), 'utf8').replace(security.state, other.state));
+    approveFinal();
+    if (expected === null) assert.equal(verify().status, 'APPROVED');
+    else assert.throws(() => verify(), expected);
+  }));
+}

@@ -25,7 +25,7 @@ Every verdict carries `file:line` evidence. Cross that verdict with how conseque
 | **3** | GAP + high value, or irreversible | Full chain: brainstorm → plan → implement → review. |
 | **4** | Closed design + machine-verifiable goal + human confirmation | Autonomous bounded loop: author the goal contract, the loop iterates without per-turn gates, and you review the result when it ends. |
 
-In gear 3, subagent reviewers are spent only on the **code diff** (per-task and whole-branch); prose artifacts (spec, plan) get a self-review plus a human approval gate — blocking in manual drive, and in autopilot the plan gate collapses to a non-blocking checkpoint (the contract carries the pre-authorization). The entry records the ratified gear once; downstream phases honor their accepted artifact metadata or manifest contract scalars without reopening undeclared upstream work.
+In gear 3, subagent reviewers are spent only on the **code diff** (per-task, security and whole-branch); prose artifacts (spec, plan) get a self-review plus a human approval gate — blocking in manual drive, and in autopilot the plan gate collapses to a non-blocking checkpoint (the contract carries the pre-authorization). The entry records the ratified gear once; downstream phases honor their accepted artifact metadata or manifest contract scalars without reopening undeclared upstream work.
 
 Gear 2 takes the lean short circuit: `brainstorm` produces a READY light spec whose default next
 phase is `implement`. Implementation derives one self-contained task, runs it under TDD, self-verifies
@@ -111,16 +111,24 @@ Two drive modes decide who pushes the button between phases: **manual** (default
 
 - **`/steepy-apex:brainstorm`** — One-question-at-a-time dialogue that turns an idea into a spec. It classifies the idea against the routing table to name the owning **surface**, respects that surface's standard, and writes the design to a `Status: DRAFT` spec at `.apex/work/specs/YYYY-MM-DD-<topic>.md` as it takes shape — you approve it section by section against the document itself, and only then does it publish `Status: READY` as the local work artifact.
 - **`/steepy-apex:plan`** — Turns an approved spec into a plan whose every task states the change it makes, not the goal it chases, with review checkpoints. Each task names its **surface + specialist agent** and the surface's test command (from `.apex/testing-and-checklist.md`). The plan is written to `.apex/work/plans/`, back-linked to its source spec, and kept as a local work artifact.
-- **`/steepy-apex:implement`** — Executes the plan under **rigid TDD** (red → green → refactor; no implementation code before a failing test). It runs the surface's test command for the cycle and delegates surface work to the specialist agent, updating `.apex/` docs when a standard or domain term changes. A review-fix loop that stops converging is capped: three fix rounds, two more on a stronger model when one is available, then it stops and hands you the open issues. You restart it by saying so, or in autopilot by resuming the run.
-- **`/steepy-apex:review`** — Verifies the implementation against the spec's success criteria with real command output, runs `validate-hub.mjs` as a **mandatory** gate, and confirms durable decisions were promoted from local work artifacts into stable docs before the change is "done". When the reviewed work sits on a branch, it closes the loop by offering a PR to `main`.
+- **`/steepy-apex:implement`** — Executes the plan under **rigid TDD** (red → green → refactor; no implementation code before a failing test). It runs the surface's test command for the cycle and delegates surface work to the specialist agent, updating `.apex/` docs when a standard or domain term changes. It runs a dependency scan and a security review before the whole-branch review: the scan looks up known CVEs for the dependencies the branch adds or updates, and the review checks the code the branch writes for vulnerabilities. A review-fix loop that stops converging is capped: three fix rounds, two more on a stronger model when one is available, then it stops and hands you the open issues. You restart it by saying so, or in autopilot by resuming the run.
+- **`/steepy-apex:review`** — Verifies the implementation against the spec's success criteria with real command output, runs `validate-hub.mjs` as a **mandatory** gate, and reads the security review report and records your decision on each open security finding under `## Security decisions`, and confirms durable decisions were promoted from local work artifacts into stable docs before the change is "done". When the reviewed work sits on a branch, it closes the loop by offering a PR to `main`.
 
 The generated bootstrap remains a navigation router only: it reads the root and hub index, resolves the owning surface, minimum docs, specialist, and semantic workflow skill. Workflow-state inspection and ceremony stay inside the invoked gear-aware skills.
 
 Between phases, each skill hands the next one an exact list of files to read and never picks a recent file on its own. The handoff rules, and how a task that needed unplanned discovery is flagged for review, are in [architecture](architecture.md#gear-3-phase-context-and-handoffs).
 
+### Security review
+
+The security review reads the branch diff, the dependency scan and, when you have one, `.apex/security.md`. Write your project's own security rules in that file as plain bullets (what to protect, what is never allowed). Link it from `.apex/_INDEX.md` so the hub does not report it as an orphan. Scanner ignore lists (`osv-scanner.toml`, pnpm `audit.ignore`, composer ignore lists) are honored, and the security reviewer flags any entry a branch adds.
+
+When you approve a gear-3 spec, `brainstorm` runs a preflight that lists the ecosystems no installed scanner covers. It runs no scan and makes no network call; you choose to install a scanner, proceed without it, or stop. See [Dependency scanners](installation.md#dependency-scanners-optional).
+
+Privacy: the scanners run online, so package names and versions go to osv.dev or to the package registry. Your source code does not leave your machine through the scan.
+
 ## Autopilot live observability
 
-Autopilot prints a compact, curated live feed while each headless phase runs. It is for observing progress, not a control channel: **no-steer** means the conductor never injects prompts, commands, or follow-up decisions into a child. It can only observe and stop, and it always stops before a version bump, push, or PR.
+Autopilot prints a compact, curated live feed while each headless phase runs. It is for observing progress, not a control channel: **no-steer** means the conductor never injects prompts, commands, or follow-up decisions into a child. It can only observe and stop, and it always stops before a version bump, push, or PR. When a security finding still needs your decision, the `READY_FOR_PR` note ends with `security decision pending: <IDs>`; you decide those items before any bump or PR.
 
 Each phase has immutable, create-only attempt evidence under `.apex/work/tasks/<spec>/`:
 

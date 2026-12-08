@@ -86,7 +86,7 @@ test('npm tarball includes the dsh cordis bundle patch manifest', () => {
   assertPacked(['cordis.patch.yml']);
 });
 
-test('npm tarball includes all ten SKILL.md files', () => {
+test('npm tarball includes all eleven SKILL.md files', () => {
   const skillNames = [
     'inception',
     'init',
@@ -98,21 +98,30 @@ test('npm tarball includes all ten SKILL.md files', () => {
     'implement',
     'review',
     'loop-engineer',
+    'security',
   ];
-  assertPacked(skillNames.map((name) => `skills/${name}/SKILL.md`), 'ten SKILL.md files');
+  assertPacked(skillNames.map((name) => `skills/${name}/SKILL.md`), 'eleven SKILL.md files');
   assertPacked(skillNames.flatMap((name) => stepFiles(name).map((file) => `skills/${name}/${file}`)),
     'step files named by each SKILL.md step map');
 });
 
-test('npm tarball includes the six subagent prompt templates', () => {
+test('npm tarball includes the security area researcher and verifier prompts', () => {
+  assertPacked([
+    'skills/security/area-researcher-prompt.md',
+    'skills/security/area-verifier-prompt.md',
+  ]);
+});
+
+test('npm tarball includes the seven subagent prompt templates', () => {
   assertPacked([
     'skills/implement/implementer-prompt.md',
     'skills/implement/task-reviewer-prompt.md',
+    'skills/implement/security-review-prompt.md',
     'skills/implement/final-review-prompt.md',
     'skills/discovery/explore-surface-prompt.md',
     'skills/loop-engineer/loop-implementer-prompt.md',
     'skills/loop-engineer/loop-final-review-prompt.md',
-  ], 'six prompt templates');
+  ], 'seven prompt templates');
 });
 
 test('npm tarball includes the engine scripts', () => {

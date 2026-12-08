@@ -1,10 +1,10 @@
 # Reviewer response gate (Gear 3 autopilot)
 
-This protocol applies to task and whole-branch reviewers, including valid first responses.
+This protocol applies to task, security and whole-branch reviewers, including valid first responses.
 The implement skill orchestrates dispatch; `scripts/reviewer-response.mjs` supplies deterministic
 validation and create-only evidence. Before accepting implement DONE, the conductor independently
-replays the required task receipts and final receipt. The helper does not dispatch a model or
-implement a task itself.
+replays the required task receipts, the security receipt and the final receipt. The helper does not
+dispatch a model or implement a task itself.
 Manual drive keeps its four-field grammar and does not use this gate.
 
 ## Protocol selection
@@ -20,24 +20,29 @@ Manual drive and Gear 4 are unchanged.
 Task reviewer begin REQUIRES `--execution <latest-task-execution-state>`; it binds
 that validated execution digest in the baseline so an approval from before a fix cannot be reused.
 Final begin requires the v2 generated index and validates the receipt chain. Its required task
-approvals must bind each task's latest execution, including after a whole-branch fix.
+approvals must bind each task's latest execution, including after a security or whole-branch fix.
 
 ## Before dispatch
 
 Finish the review manifest and diff first. No implementer, fix, or other repository writer may run
-between the baseline and the review gate. Select `task-N` (task reviewer) or `final` (whole branch),
-the conductor's phase attempt, and the review iteration. Use this exact state prefix in the current
-task directory: `<scope>-review-guard-attempt-<attempt>-iteration-<iteration>`. Record the exact
+between the baseline and the review gate. Select `task-N` (task reviewer), `security` (security review)
+or `final` (whole branch), the conductor's phase attempt, and the review iteration. Use this exact
+state prefix in the current task directory:
+`<scope>-review-guard-attempt-<attempt>-iteration-<iteration>`. Record the exact
 prefix and run/attempt/task/iteration in the ledger **before** the baseline. On resume retain this
 identity.
 
 ```sh
-node <engine-root>/scripts/reviewer-response.mjs --repo-root . --action begin --state <prefix> --run-id <supplied-run-id> --attempt <supplied-attempt> --iteration <iteration> --task <N-or-final> --report <exact-review-path> --issues <exact-issues-path>
+node <engine-root>/scripts/reviewer-response.mjs --repo-root . --action begin --state <prefix> --run-id <supplied-run-id> --attempt <supplied-attempt> --iteration <iteration> --task <N|security|final> --report <exact-review-path> --issues <exact-issues-path>
 ```
 
 For a task review add `--execution <latest-task-execution-state>` to that command. For final
-review add the exact plan and index arguments described below instead. These exact bound paths
-and schema-authorized receipt parent/previous links grant machine replay only, confined to the
+review add the exact plan and index arguments described below instead. For a security review add
+`--scan <exact-dependency-scan-path>`; its report and issues are `security-review.md` and
+`security-review-issues.md`, and its scan is `dependency-scan.md`, all in the current task
+directory. Security begin refuses a scan that does not match the current source: rerun the scan
+first. A security review takes no `--execution`, `--plan` or `--task-result-index`. These exact
+bound paths and schema-authorized receipt parent/previous links grant machine replay only, confined to the
 same task directory; they never authorize work-directory discovery or child report preloading.
 
 The helper creates versioned baseline evidence. Its snapshot covers branch, HEAD, index, tracked
@@ -83,6 +88,12 @@ After an accepted task APPROVED receipt, register this exact active reference be
 a mechanical task may omit it, or supply a valid receipt if reviewed. This deterministic floor does
 not permit prose-only overrides that skip an integration/design task's review.
 
+After an accepted security APPROVED receipt, register `Reviewer gate security: <exact-state-prefix>`
+before the final-review dispatch, with the bind-reference command below; after a rerun, with
+`--previous-state <exact-old-prefix>`. A rerun uses the next security iteration; guard evidence is
+create-only. Final `begin` and `verify-handoff` refuse a missing or unapproved security gate, a
+changed scan or report, and dependency files that changed after the bound scan.
+
 Before final-review dispatch, register `Reviewer gate final: <exact-final-state-prefix>` using:
 
 ```sh
@@ -91,8 +102,8 @@ node <engine-root>/scripts/reviewer-response.mjs --repo-root . --action bind-ref
 
 This command creates a missing reference. After a genuine Issues Found → fix cycle, supply
 `--previous-state <exact-old-prefix>` to atomically replace the one active reference with the newer
-iteration. The same command handles task references. Never append a second reference for the same
-role: duplicates remain errors. Repeating the already-applied update is a no-op; a stale previous
+iteration. The same command handles task and security references. Never append a second reference
+for the same role: duplicates remain errors. Repeating the already-applied update is a no-op; a stale previous
 reference or a backward iteration is refused. Prior guard evidence and attempt logs are untouched.
 
 Begin the final gate with the normal arguments plus `--plan <exact-plan-path>

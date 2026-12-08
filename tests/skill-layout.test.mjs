@@ -13,11 +13,11 @@ const skillNames = readdirSync(skillsDir, { withFileTypes: true })
   .map((entry) => entry.name)
   .sort();
 
-test('the ten canonical skill directories each hold a SKILL.md', () => {
+test('the eleven canonical skill directories each hold a SKILL.md', () => {
   for (const name of skillNames) {
     assert.ok(existsSync(join(skillsDir, name, 'SKILL.md')), `skills/${name}/ must hold a SKILL.md`);
   }
-  assert.equal(skillNames.length, 10, `expected the ten canonical skills, found: ${skillNames.join(', ')}`);
+  assert.equal(skillNames.length, 11, `expected the eleven canonical skills, found: ${skillNames.join(', ')}`);
 });
 
 test('every SKILL.md fits under the compaction ceiling', () => {

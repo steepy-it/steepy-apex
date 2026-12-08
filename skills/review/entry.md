@@ -31,8 +31,10 @@ or drifted evidence fails closed; never infer historical baselines.
 Manual drive and Gear 4 retain their existing grammar and capabilities.
 
 **Manual/no-manifest:** Validate the manual handoff before reading any work artifact. Regular Gear-3
-review fresh entry accepts exactly `criteria`, `task-results`, and `branch-diff` with `onDemand: none`;
-regular resume adds only `onDemand.review-report`, the exact canonical report paired with that index.
+review fresh entry accepts exactly `criteria`, `task-results`, `branch-diff` and `security-review` with
+`onDemand: none`; regular resume adds only `onDemand.review-report`, the exact canonical report paired
+with that index. Validate that the `security-review` path is exactly `security-review.md` in the
+index's task directory.
 Check existence of the canonical report derived from the accepted primary path without opening it.
 An existing review report without its exact capability requires a stop before body reads or evidence
 collection; do not overwrite it or select another report. Same-invocation output creation is not
@@ -91,18 +93,20 @@ here is already enforced by that mechanism, not by this prose.
 
 ### Step 1 — Load bounded review inputs and the hub
 
-**Manual drive, regular Gear 3:** Eagerly read exactly the accepted `criteria`, `task-results`, and
-`branch-diff` artifacts. Never locate or read the spec, plan, progress ledger, task briefs, task
-reports, task reviews, sibling work files, transcripts, or conversations. Treat `task-results` as
-the primary and validate the criteria and diff paths plus explicit source metadata against it. Read
-stable routing inputs normally: `.apex/_INDEX.md`, the routed stable standard(s), and
-`.apex/testing-and-checklist.md` for the surface test command.
+**Manual drive, regular Gear 3:** Eagerly read exactly the accepted `criteria`, `task-results`,
+`branch-diff` and `security-review` artifacts. The security review report is the one review artifact
+this phase may read, and only through this role. Never locate or read the spec, plan, progress ledger,
+task briefs, task reports, task reviews, sibling work files, transcripts, or conversations. Treat
+`task-results` as the primary and validate the criteria and diff paths plus explicit source metadata
+against it. Read stable routing inputs normally: `.apex/_INDEX.md`, the routed stable standard(s),
+and `.apex/testing-and-checklist.md` for the surface test command.
 
 **Autopilot:** use the validated phase manifest loaded in Step 0 as the authoritative input
 inventory. Its `required` inventory must provide the success-criteria source, task/result index,
-aggregate diff, relevant standards, and test commands. Exclude per-task transcripts and
-conversations: they are not review inputs. Do not independently preload them. Use `onDemand` only
-under Step 0's concrete-missing-fact protocol, recording any such read in the report.
+aggregate diff, security review report, relevant standards, and test commands. Exclude
+per-task transcripts and conversations: they are not review inputs. Do not independently preload
+them. Use `onDemand` only under Step 0's concrete-missing-fact protocol, recording any such read in
+the report.
 
 For each required modular core, inspect its mini-routing table. Match every row using only the
 required criteria-only artifact, task-result index, and branch diff evidence. Read every matching

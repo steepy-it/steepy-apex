@@ -48,6 +48,20 @@ const FAMILIES = [
   ['task-result-report', `.apex/work/tasks/${RUN}/task-1-execution-1-report.md`, 'work-output'],
   ['evidence', `.apex/work/tasks/${RUN}/evidence-report.md`, 'work-output'],
   ['review-report', `.apex/work/tasks/${RUN}/review-report.md`, 'work-output'],
+  ['review-guard', `.apex/work/tasks/${RUN}/security-review-guard-attempt-1-iteration-2-baseline.json`, 'work-output'],
+  ['review-guard', `.apex/work/tasks/${RUN}/security-review-guard-attempt-3-iteration-1-corrected.json`, 'work-output'],
+  ['review-artifact', `.apex/work/tasks/${RUN}/security-review.md`, 'work-output'],
+  ['review-artifact', `.apex/work/tasks/${RUN}/security-review-issues.md`, 'work-output'],
+  ['dependency-scan', `.apex/work/tasks/${RUN}/dependency-scan.md`, 'work-output'],
+  ['manifest', `.apex/work/tasks/${RUN}/context/final-review-2.json`, 'work-output'],
+  ['manifest', `.apex/work/tasks/${RUN}/context/security-review.json`, 'work-output'],
+  ['manifest', `.apex/work/tasks/${RUN}/context/security-review-3.json`, 'work-output'],
+  ['security-dependency-scan', '.apex/work/security/2026-12-02-main/dependency-scan.md', 'work-output'],
+  ['security-report', '.apex/work/security/2026-12-02-feat-security-reviewer/report.md', 'work-output'],
+  ['security-area', '.apex/work/security/2026-12-02-main-2/area-scripts-candidates.md', 'work-output'],
+  ['security-area', '.apex/work/security/2026-12-02-main-2/area-_outside-verified.md', 'work-output'],
+  ['security-area', '.apex/work/security/2026-12-02-detached/area-_path-candidates.md', 'work-output'],
+  ['security-area', '.apex/work/security/2026-12-02-detached/area-scripts-verified.md', 'work-output'],
 ];
 const SYMLINK_FAMILIES = [
   'manifest', 'criteria', 'status', 'raw', 'ledger', 'diff', 'evidence', 'review-report', 'task-report', 'task-result', 'task-result-report',
@@ -181,6 +195,10 @@ test('grammar rejects wrong-type paths for a call site and paths outside the wor
     `.apex/work/tasks/${RUN}`,
     `.apex/work/tasks/${RUN}/task-1-brief.md`,
     `.apex/work/tasks/${RUN}/unknown.md`,
+    `.apex/work/tasks/${RUN}/security-review-guard-attempt-0-iteration-1-baseline.json`,
+    `.apex/work/tasks/${RUN}/dependency-scan.txt`,
+    `.apex/work/tasks/${RUN}/dependency-scans.md`,
+    `.apex/work/tasks/${RUN}/context/dependency-scan.md`,
     '.apex/work/specs/nested/demo-spec.md',
     '.apex/work/other.md',
     '.apex/work/plans',
@@ -188,6 +206,40 @@ test('grammar rejects wrong-type paths for a call site and paths outside the wor
   for (const path of outside) {
     assert.throws(() => classifyWorkPath(path), /work path/u, path);
   }
+});
+
+test('security grammar admits only the dated run directory and the four audit file shapes', () => {
+  const inRun = (name, run = '2026-12-02-main') => `.apex/work/security/${run}/${name}`;
+  const rejected = [
+    '.apex/work/security/2026-12-02-main',
+    inRun('report.md', 'main'),
+    inRun('report.md', '2026-02-30-main'),
+    inRun('report.md', '2026-12-02-Main'),
+    inRun('report.md', '2026-12-02-feat_x'),
+    inRun('notes.md'),
+    inRun('report.txt'),
+    inRun('area-Scripts-candidates.md'),
+    inRun('area--candidates.md'),
+    inRun('area-_other-verified.md'),
+    inRun('area-scripts-findings.md'),
+    inRun('context/report.md'),
+    inRun('sub/report.md'),
+  ];
+  const repo = fixture();
+  try {
+    for (const path of rejected) {
+      assert.throws(() => classifyWorkPath(path), /work path/u, path);
+      assert.throws(() => writeWorkPath(repo, path, 'x'), /work path/u, path);
+    }
+    assert.deepEqual(readdirSync(repo), []);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+  assert.throws(
+    () => parseWorkPath('.apex/work/security/2026-12-02-main/dependency-scan.md', 'work-output', 'dependency-scan'),
+    /work path/u,
+  );
+  assert.equal(classifyWorkPath(`.apex/work/tasks/${RUN}/dependency-scan.md`).family, 'dependency-scan');
 });
 
 test('manifest grammar admits exactly the conductor and protocol context names, never conveniences', () => {
@@ -205,6 +257,9 @@ test('manifest grammar admits exactly the conductor and protocol context names, 
     'task-2-review-4.json',
     'task-3-fix-2.json',
     'final-review.json',
+    'final-review-2.json',
+    'security-review.json',
+    'security-review-3.json',
   ];
   for (const name of admitted) {
     const parsed = classifyWorkPath(ctx(name));
@@ -229,6 +284,10 @@ test('manifest grammar admits exactly the conductor and protocol context names, 
     'task-1-fix-1-2.json',
     'final-review.json.bak',
     'final-reviews.json',
+    'security-review-0.json',
+    'security-review-01.json',
+    'security-reviews.json',
+    'security-review.json.bak',
     'first.json',
     'notes.md',
     'phase-1-attempt-1.raw.jsonl',

@@ -1,0 +1,102 @@
+{
+  "results": [
+    {
+      "source": {
+        "path": "/fixture/yarn.lock",
+        "type": "lockfile"
+      },
+      "packages": [
+        {
+          "package": {
+            "name": "evil-pkg",
+            "version": "1.0.0",
+            "ecosystem": "npm"
+          },
+          "vulnerabilities": [
+            {
+              "modified": "2025-03-01T00:00:00Z",
+              "published": "2025-03-01T00:00:00Z",
+              "schema_version": "1.7.3",
+              "id": "MAL-2025-1234",
+              "summary": "Malicious code in evil-pkg (npm)",
+              "affected": [
+                {
+                  "package": { "ecosystem": "npm", "name": "evil-pkg", "purl": "pkg:npm/evil-pkg" },
+                  "ranges": [
+                    { "type": "SEMVER", "events": [{ "introduced": "0" }] }
+                  ],
+                  "versions": ["1.0.0"]
+                }
+              ],
+              "database_specific": { "malicious-packages-origins": [] }
+            }
+          ],
+          "groups": [
+            { "ids": ["MAL-2025-1234"], "aliases": ["MAL-2025-1234"], "max_severity": "" }
+          ]
+        },
+        {
+          "package": {
+            "name": "lodash",
+            "version": "4.17.20",
+            "ecosystem": "npm"
+          },
+          "vulnerabilities": [
+            {
+              "modified": "2024-09-13T00:00:00Z",
+              "published": "2021-05-06T16:05:51Z",
+              "schema_version": "1.7.3",
+              "id": "GHSA-35jh-r3h4-6jhm",
+              "aliases": ["CVE-2021-23337"],
+              "summary": "Command Injection in lodash",
+              "affected": [
+                {
+                  "package": { "ecosystem": "npm", "name": "lodash", "purl": "pkg:npm/lodash" },
+                  "ranges": [
+                    { "type": "SEMVER", "events": [{ "introduced": "0" }, { "fixed": "4.17.21" }] }
+                  ]
+                }
+              ],
+              "database_specific": { "severity": "HIGH", "github_reviewed": true }
+            }
+          ],
+          "groups": [
+            { "ids": ["GHSA-35jh-r3h4-6jhm"], "aliases": ["CVE-2021-23337", "GHSA-35jh-r3h4-6jhm"], "max_severity": "7.2" }
+          ]
+        },
+        {
+          "package": {
+            "name": "minimist",
+            "version": "1.2.5",
+            "ecosystem": "npm"
+          },
+          "vulnerabilities": [
+            {
+              "modified": "2024-02-16T00:00:00Z",
+              "published": "2022-03-18T00:01:09Z",
+              "schema_version": "1.7.3",
+              "id": "GHSA-xvch-5gv4-984h",
+              "aliases": ["CVE-2021-44906"],
+              "summary": "Prototype Pollution in minimist",
+              "affected": [
+                {
+                  "package": { "ecosystem": "npm", "name": "minimist", "purl": "pkg:npm/minimist" },
+                  "ranges": [
+                    { "type": "SEMVER", "events": [{ "introduced": "1.0.0" }, { "fixed": "1.2.6" }] }
+                  ]
+                }
+              ],
+              "database_specific": { "severity": "CRITICAL", "github_reviewed": true }
+            }
+          ],
+          "groups": [
+            { "ids": ["GHSA-xvch-5gv4-984h"], "aliases": ["CVE-2021-44906", "GHSA-xvch-5gv4-984h"], "max_severity": "9.8" }
+          ]
+        }
+      ]
+    }
+  ],
+  "experimental_config": {
+    "licenses": { "summary": false, "allowlist": null }
+  }
+}

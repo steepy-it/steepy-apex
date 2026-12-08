@@ -155,7 +155,7 @@ test('public safety copy uses a command-family effects matrix and current native
     assert.match(text, /Command-family effects matrix/i);
     assert.match(text, /filesystem\s+reads[–-]writes[–-]subprocesses[–-]temporary\s+state[–-]providers\/network/i);
   }
-  assert.match(community, /ten canonical skills/i);
+  assert.match(community, /eleven canonical skills/i);
   assert.match(community, /loop-engineer/i);
   assert.match(community, /five native harnesses/i);
   assert.doesNotMatch(community, /Codex adapters are separate future work/i);
@@ -640,7 +640,7 @@ test('COMMUNITY_SUBMISSION.md contains marketplace review copy and safety disclo
   for (const required of [
     'steepy-apex',
     'steepy-it',
-    'Your AI documentation stops rotting',
+    "Your codebase's rules, followed by every AI coding agent",
     'claude.ai/directory/manage',
     '`claude-directory`',
     'five native harnesses',
