@@ -113,9 +113,10 @@ here is already enforced by that mechanism, not by this prose.
 - **Gear 1**: not an implement entry point (the navigation route identifies the specialist agent
   directly) — if invoked, say so and stop.
 - **Gear 2**: implement with each agent's self-review plus `validate-hub` only — **skip the
-  Step 3.4 task reviewer and the Step 4 whole-branch review** subagents.
-- **Gear 3**: run the full loop — the whole-branch review always, and the per-task reviewer on
-  tasks that carry real judgement (skip it for purely mechanical/transcription tasks; see Step 3.4).
+  Step 3.4 task reviewer and the Step 4 security and whole-branch reviews** subagents.
+- **Gear 3**: run the full loop — the security review and the whole-branch review always, and the
+  per-task reviewer on tasks that carry real judgement (skip it for purely mechanical/transcription
+  tasks; see Step 3.4).
 - **Gear 4**: not this skill's entry point — bounce to the `loop-engineer` skill and stop.
 - **Gear-3 refuse rule:** if invoked directly with no upstream spec/plan artifact present, refuse
   and bounce the user to the upstream workflow chain — do not fabricate the missing upstream.

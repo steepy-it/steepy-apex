@@ -82,7 +82,7 @@ A completed execution is **review-pending**, never automatic task approval. Cont
 review policy: integration/design tasks require a task APPROVED receipt; mechanical tasks may skip
 task review, and all tasks require final whole-branch approval. Follow `reviewer-recovery.md`;
 task reviewer begin adds `--execution <latest-task-state>`. After any fix, obtain a new task approval
-when its previous approval is obsolete, including fixes caused by whole-branch review.
+when its previous approval is obsolete, including fixes caused by security or whole-branch review.
 
 ## Inspect and resume without repeating implementation
 

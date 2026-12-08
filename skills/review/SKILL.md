@@ -15,12 +15,13 @@ Verify completed work with evidence. Never assert "done" without command output 
 ## Checklist
 
 - [ ] In autopilot, read the supplied phase manifest first; then read the gear and scale ceremony to it (Step 0)
-- [ ] Manifest-backed autopilot: load criteria-only source + task index + diff + standards, then match and record every relevant modular leaf; regular manual review: load accepted criteria + task-result index + branch diff + stable routed inputs; Gear 4: load the exact goal contract + loop ledger instead (Step 1)
+- [ ] Manifest-backed autopilot: load criteria-only source + task index + diff + standards, then match and record every relevant modular leaf; regular manual review: load accepted criteria + task-result index + branch diff + security review report + stable routed inputs; Gear 4: load the exact goal contract + loop ledger instead (Step 1)
 - [ ] Run `capture-review-evidence.mjs` once: keep verbatim command output in the current run's
       `evidence-report.md`, consume only its compact JSON receipt, and judge every criterion in
       session (Step 2)
 - [ ] For Gear 4, validate goal/ledger provenance and the ledger event commitment, then prove the
       exact claimed terminal outcome without confusing negative completion with goal success (Steps 1–2)
+- [ ] Regular review: confirm the security review report records `Status: Approved`, copy its `## For the human` section and fill `## Security decisions`: ask in manual drive, `pending` in autopilot, asked at Step 5 (Steps 2 and 5)
 - [ ] Sweep unpromoted insights from the active inventory: manifest criteria + task-result index in autopilot; manual insight sweep uses only accepted criteria + task-result index compact status and `signals` (Step 2)
 - [ ] Confirm the receipt contains a green `validate-hub` command result (Step 3)
 - [ ] Report: `validate-hub` green AND every regular criterion or Gear-4 terminal claim verified

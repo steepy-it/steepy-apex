@@ -11,17 +11,17 @@
 
 ## Short description
 
-Context engineering and governed workflows for AI coding agents. Keep project knowledge coherent, route work to specialists, and scale from small fixes to bounded autonomous loops.
+Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.
 
 ## Positioning
 
-Your AI documentation stops rotting.
+Your codebase's rules, followed by every AI coding agent: for web and mobile apps.
 
-steepy-apex creates a navigable `.apex/` documentation graph, routes work by surface, and validates that the graph remains coherent as the project evolves.
+steepy-apex is for web and mobile apps built with AI coding agents. It writes your codebase's rules into a navigable `.apex/` hub next to the code, routes each coding task to the specialist agent that owns that code area, and checks that the hub's links and code references still resolve as the project evolves.
 
 ## What the plugin includes
 
-- Ten canonical skills: `/steepy-apex:inception`, `/steepy-apex:init`, `/steepy-apex:new-surface`, `/steepy-apex:check`, `/steepy-apex:brainstorm`, `/steepy-apex:plan`, `/steepy-apex:implement`, `/steepy-apex:review`, `/steepy-apex:discovery`, and `/steepy-apex:loop-engineer`.
+- Eleven canonical skills: `/steepy-apex:inception`, `/steepy-apex:init`, `/steepy-apex:new-surface`, `/steepy-apex:check`, `/steepy-apex:brainstorm`, `/steepy-apex:plan`, `/steepy-apex:implement`, `/steepy-apex:review`, `/steepy-apex:discovery`, `/steepy-apex:loop-engineer`, and `/steepy-apex:security`.
 - No hooks in the directory build. The GitHub install adds a Stop hook that runs the hub linter quietly when the hub is green.
 - Node.js 24+ scripts for stack detection, hub validation, project scaffolding, and workflow controllers.
 - Templates for `.apex/` hub files, surface standards, specialist agents, routing-table rows, a managed `AGENTS.md` root, a thin `CLAUDE.md` import, and a canonical project bootstrap skill.
@@ -30,7 +30,7 @@ steepy-apex creates a navigable `.apex/` documentation graph, routes work by sur
 
 - steepy-apex has five native harnesses: Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness.
 - It uses Node built-ins and has zero third-party runtime dependencies.
-- **Command-family effects matrix:** filesystem reads–writes–subprocesses–temporary state–providers/network are command-specific. Local validation/scaffolding, session-store reporting, version writes, review/controllers, inception runs, release evidence, live model mapping, and native installation/canaries have distinct effects.
+- **Command-family effects matrix:** filesystem reads–writes–subprocesses–temporary state–providers/network are command-specific. Local validation/scaffolding, session-store reporting, version writes, review/controllers, security audits, inception runs, release evidence, live model mapping, and native installation/canaries have distinct effects.
 - Users who install from GitHub should review the Stop hook during Claude Code plugin trust review.
 
 ## Validation before submission

@@ -21,7 +21,7 @@ const SEGMENT_CHARS = /^[A-Za-z0-9._-]+$/;
 const NAME_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
 const AGGREGATE_RAW_NAME = /^phase-[1-9]\d*\.log$/;
 const ATTEMPT_RAW_NAME = /^phase-[1-9]\d*-attempt-[1-9]\d*(\.log|\.raw\.jsonl)$/;
-const MANIFEST_NAME = /^(?:phase-(?:plan|implement|review|[1-9]\d*)-attempt-[1-9]\d*|task-[1-9]\d*-(?:implement|review|fix)(?:-[1-9]\d*)?|final-review)\.json$/;
+const MANIFEST_NAME = /^(?:phase-(?:plan|implement|review|[1-9]\d*)-attempt-[1-9]\d*|task-[1-9]\d*-(?:implement|review|fix)(?:-[1-9]\d*)?|(?:final|security)-review(?:-[1-9]\d*)?)\.json$/;
 const FIXED_TASK_FILES = new Map([
   ['autopilot-status.md', 'status'],
   ['resource-usage.jsonl', 'ledger'],
@@ -29,6 +29,7 @@ const FIXED_TASK_FILES = new Map([
   ['task-result-index.md', 'task-result-index'],
   ['evidence-report.md', 'evidence'],
   ['review-report.md', 'review-report'],
+  ['dependency-scan.md', 'dependency-scan'],
 ]);
 const FIXED_LOOP_FILES = new Map([
   ['events.jsonl', 'events'],
@@ -37,7 +38,8 @@ const FIXED_LOOP_FILES = new Map([
   ['evidence-report.md', 'evidence'],
   ['review-report.md', 'review-report'],
 ]);
-const LOOP_NAME = /^(\d{4})-(\d{2})-(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const DATED_RUN_NAME = /^(\d{4})-(\d{2})-(\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+const SECURITY_AREA_FILE = /^area-(?:[a-z0-9][a-z0-9-]*|_outside|_path)-(?:candidates|verified)\.md$/;
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}';
 const LOOP_ATTEMPT_FILES = [
   [new RegExp(`^run-${UUID}-attempt-[1-9]\\d*-report\\.md$`), 'runner-report'],
@@ -59,8 +61,8 @@ function mdStem(fileName) {
   return fileName.slice(0, -'.md'.length);
 }
 
-function isCanonicalLoopName(value) {
-  const match = LOOP_NAME.exec(value);
+function isCanonicalDatedRunName(value) {
+  const match = DATED_RUN_NAME.exec(value);
   if (match === null) return false;
   const [, yearText, monthText, dayText] = match;
   const year = Number(yearText);
@@ -111,8 +113,8 @@ function classifyRest(rest, value) {
       if (/^task-[1-9]\d*-execution-[1-9]\d*-(?:baseline|capture|result)\.json$/.test(rest[2])) return { type: 'work-output', family: 'task-result' };
       if (/^task-[1-9]\d*-execution-[1-9]\d*-report\.md$/.test(rest[2])) return { type: 'work-output', family: 'task-result-report' };
       if (/^task-[1-9]\d*-report\.md$/.test(rest[2])) return { type: 'work-output', family: 'task-report' };
-      if (/^(?:task-[1-9]\d*|final)-review-guard-attempt-[1-9]\d*-iteration-[1-9]\d*-(?:baseline|original|reserved|corrected)\.json$/.test(rest[2])) return { type: 'work-output', family: 'review-guard' };
-      if (/^(?:task-[1-9]\d*-(?:review|issues)|final-review(?:-issues)?)\.md$/.test(rest[2])) return { type: 'work-output', family: 'review-artifact' };
+      if (/^(?:task-[1-9]\d*|final|security)-review-guard-attempt-[1-9]\d*-iteration-[1-9]\d*-(?:baseline|original|reserved|corrected)\.json$/.test(rest[2])) return { type: 'work-output', family: 'review-guard' };
+      if (/^(?:task-[1-9]\d*-(?:review|issues)|(?:final|security)-review(?:-issues)?)\.md$/.test(rest[2])) return { type: 'work-output', family: 'review-artifact' };
       if (rest[2] === 'success-criteria.md') return { type: 'criteria', family: 'criteria' };
       const fixed = FIXED_TASK_FILES.get(rest[2]);
       if (fixed !== undefined) return { type: 'work-output', family: fixed };
@@ -125,7 +127,7 @@ function classifyRest(rest, value) {
     }
   }
   if (rest.length >= 2 && rest[0] === 'loops') {
-    if (!isCanonicalLoopName(rest[1])) fail(`invalid loop run name in '${value}'`);
+    if (!isCanonicalDatedRunName(rest[1])) fail(`invalid loop run name in '${value}'`);
     if (rest.length === 3) {
       if (rest[2] === 'goal.md') return { type: 'goal', family: 'goal' };
       const fixed = FIXED_LOOP_FILES.get(rest[2]);
@@ -133,6 +135,14 @@ function classifyRest(rest, value) {
       for (const [pattern, family] of LOOP_ATTEMPT_FILES) {
         if (pattern.test(rest[2])) return { type: 'work-output', family };
       }
+    }
+  }
+  if (rest.length >= 2 && rest[0] === 'security') {
+    if (!isCanonicalDatedRunName(rest[1])) fail(`invalid security run name in '${value}'`);
+    if (rest.length === 3) {
+      if (rest[2] === 'dependency-scan.md') return { type: 'work-output', family: 'security-dependency-scan' };
+      if (rest[2] === 'report.md') return { type: 'work-output', family: 'security-report' };
+      if (SECURITY_AREA_FILE.test(rest[2])) return { type: 'work-output', family: 'security-area' };
     }
   }
   fail(`unrecognized work artifact '${value}'`);
