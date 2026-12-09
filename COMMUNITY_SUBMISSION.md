@@ -29,7 +29,7 @@ steepy-apex is for web and mobile apps built with AI coding agents. It writes yo
 ## Runtime behavior and safety
 
 - steepy-apex has five native harnesses: Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness.
-- It uses Node built-ins and has zero third-party runtime dependencies.
+- It uses Node built-ins and has zero third-party runtime dependencies. It calls programs already on the machine (Git, the harness CLI, a dependency scanner for the security review) and never installs them.
 - **Command-family effects matrix:** filesystem reads–writes–subprocesses–temporary state–providers/network are command-specific. Local validation/scaffolding, session-store reporting, version writes, review/controllers, security audits, inception runs, release evidence, live model mapping, and native installation/canaries have distinct effects.
 - Users who install from GitHub should review the Stop hook during Claude Code plugin trust review.
 
