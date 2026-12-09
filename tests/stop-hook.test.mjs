@@ -100,6 +100,30 @@ test('an unreadable portable namespace is a controlled Stop-hook block payload',
   }
 });
 
+test('an oversize third-party provider file keeps the Stop hook silent; an oversize contract file blocks', () => {
+  const repo = mkdtempSync(join(tmpdir(), 'steepy-stop-oversize-provider-'));
+  const oversize = 'x'.repeat(1024 * 1024 + 1);
+  const data = join(repo, '.claude', 'skills', 'thirdparty', 'scripts', 'data');
+  mkdirSync(join(repo, '.apex'));
+  mkdirSync(data, { recursive: true });
+  writeFileSync(join(repo, '.apex', '_INDEX.md'), '# Index\n');
+  writeFileSync(join(data, 'font-index.json'), oversize);
+
+  const silent = run([repo], '{}');
+  assert.equal(silent.status, 0, silent.stderr);
+  assert.equal(silent.stdout, '');
+  assert.equal(silent.stderr, '');
+
+  mkdirSync(join(repo, '.claude', 'agents'));
+  writeFileSync(join(repo, '.claude', 'agents', 'web-agent.md'), oversize);
+  const blocked = run([repo], '{}');
+  assert.equal(blocked.status, 0, blocked.stderr);
+  const payload = JSON.parse(blocked.stdout);
+  assert.equal(payload.decision, 'block');
+  assert.match(payload.reason, /stable-read: \.claude\/agents\/web-agent\.md exceeds 1048576 bytes/u);
+  assert.doesNotMatch(payload.reason, /font-index\.json/u);
+});
+
 test('a non-ordinary package manifest blocks without hanging the Stop hook', {
   skip: !['darwin', 'linux'].includes(process.platform),
 }, () => {

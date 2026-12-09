@@ -27,6 +27,7 @@ import { RUN_DESCRIPTOR_PATH, ABANDON_INTENT_PATH, inspectAbandon, parseRunDescr
 // an `error`: it never affects the exit code (see check 8 below).
 const STANDARD_WARN_LINES = 150;
 const MAX_STABLE_FILE_BYTES = 1024 * 1024;
+const PROVIDER_NAMESPACES = ['.agents', '.claude', '.codex', '.opencode'];
 const ROOT_ADMISSION = Symbol('root-admission');
 // Private reader option: admits an exact descriptor or C7 operation record through the
 // local-area exclusion. Only the pre-hub descriptor read passes it.
@@ -39,6 +40,30 @@ const PRE_HUB_STATUS = Symbol('pre-hub-status');
 // is a parse failure, never a silent U+FFFD. `ignoreBOM` keeps a BOM for JSON
 // parsing to reject.
 const STRICT_UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+// Provider files this linter reads or validates by name, or that the templates
+// generate: Claude agents (reverse routing, check 9, adapters), the top-level
+// Codex/OpenCode adapters, and the SKILL.md files of check 5 and the bootstrap.
+// Keep this in step with every strict provider read below. `logical` is the
+// resolved `/`-joined repository-relative path.
+function isProviderContractPath(logical) {
+  const parts = logical.split('/');
+  const [namespace, area] = parts;
+  if (area === 'agents') {
+    if (namespace === '.claude') return logical.endsWith('.md');
+    if (namespace === '.codex') return parts.length === 3 && logical.endsWith('.toml');
+    if (namespace === '.opencode') return parts.length === 3 && logical.endsWith('.md');
+  }
+  return area === 'skills'
+    && (namespace === '.claude' || namespace === '.agents')
+    && logical.endsWith('SKILL.md');
+}
+
+// An oversize provider file outside the contract (for example a third-party
+// skill's data file) is skipped with a warn; every other oversize file is an error.
+function skipsOversize(logical) {
+  return PROVIDER_NAMESPACES.includes(logical.split('/')[0]) && !isProviderContractPath(logical);
+}
 
 function displayNativePath(path) {
   return sep === '/' ? path : path.split(sep).join('/');
@@ -165,11 +190,11 @@ function createStableReader(hubRoot, violations, rootAdmission = admitHubRoot(hu
       ? join(mounts.get(parts[0]).physical, ...parts.slice(1))
       : join(root, ...parts);
   const diagnosed = new Set();
-  const report = (label, reason) => {
+  const report = (label, reason, level = 'error') => {
     const key = `${label}\0${reason}`;
     if (diagnosed.has(key)) return;
     diagnosed.add(key);
-    violations.push({ level: 'error', msg: `stable-read: ${label} ${reason}` });
+    violations.push({ level, msg: `stable-read: ${label} ${reason}` });
   };
   if (rootAdmission.state === 'unsafe') report('hub root', rootAdmission.reason);
 
@@ -291,7 +316,14 @@ function createStableReader(hubRoot, violations, rootAdmission = admitHubRoot(hu
         physicalReason: kind === 'directory' ? 'non-directory' : 'non-file',
       };
     }
-    return { state: 'present', label: display, path: join(root, ...stack), physicalPath: cursor, stat: finalStat };
+    return {
+      state: 'present',
+      label: display,
+      logical: stack.join('/'),
+      path: join(root, ...stack),
+      physicalPath: cursor,
+      stat: finalStat,
+    };
   }
 
   function read(rawPath, options = {}) {
@@ -307,10 +339,23 @@ function createStableReader(hubRoot, violations, rootAdmission = admitHubRoot(hu
       return true;
     };
     if (hardLinked(admitted.stat)) return { state: 'unsafe', label: admitted.label, text: undefined };
-    if (admitted.stat.size > BigInt(MAX_STABLE_FILE_BYTES)) {
+    // The level depends on the path alone, so the first read of a contract path
+    // already reports its error, whichever check reads it first.
+    const oversize = () => {
+      if (skipsOversize(admitted.logical)) {
+        if (reportUnsafe) {
+          report(
+            admitted.label,
+            `exceeds ${MAX_STABLE_FILE_BYTES} bytes; skipped (not a steepy-apex contract file)`,
+            'warn',
+          );
+        }
+        return { state: 'skipped', label: admitted.label, text: undefined };
+      }
       if (reportUnsafe) report(admitted.label, `exceeds ${MAX_STABLE_FILE_BYTES} bytes`);
       return { state: 'unsafe', label: admitted.label, text: undefined };
-    }
+    };
+    if (admitted.stat.size > BigInt(MAX_STABLE_FILE_BYTES)) return oversize();
 
     let fd;
     try {
@@ -325,10 +370,7 @@ function createStableReader(hubRoot, violations, rootAdmission = admitHubRoot(hu
         return { state: 'unsafe', label: admitted.label, text: undefined };
       }
       if (hardLinked(opened)) return { state: 'unsafe', label: admitted.label, text: undefined };
-      if (opened.size > BigInt(MAX_STABLE_FILE_BYTES)) {
-        if (reportUnsafe) report(admitted.label, `exceeds ${MAX_STABLE_FILE_BYTES} bytes`);
-        return { state: 'unsafe', label: admitted.label, text: undefined };
-      }
+      if (opened.size > BigInt(MAX_STABLE_FILE_BYTES)) return oversize();
 
       const chunks = [];
       let total = 0;
@@ -714,7 +756,7 @@ function validatePortableV1(hubRoot, indexText, reader, templatesDir) {
   const violations = [];
   const error = (msg) => violations.push({ level: 'error', msg: `portable-v1: ${msg}` });
   const rootCandidates = ['AGENTS.md', 'CLAUDE.md'];
-  const generatedCandidates = ['.agents', '.claude', '.codex', '.opencode']
+  const generatedCandidates = PROVIDER_NAMESPACES
     .flatMap((provider) => walkProviderFiles(
       reader,
       provider,
