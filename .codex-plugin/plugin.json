@@ -1,6 +1,6 @@
 {
   "name": "steepy-apex",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.",
   "homepage": "https://github.com/steepy-it/steepy-apex",
   "repository": "https://github.com/steepy-it/steepy-apex",

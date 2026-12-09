@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.4.1 (2026-12-09)
+
+- `validate-hub` no longer fails on a large file that another tool installs in a provider
+  folder. A file over 1 MiB in `.agents`, `.claude`, `.codex` or `.opencode` that steepy-apex
+  does not read, such as the data file of a third-party skill, is now skipped with a warning,
+  and the Stop hook stays quiet. Before, one such file blocked every turn.
+- The files steepy-apex reads keep the 1 MiB limit: an oversize Claude agent, top-level Codex
+  or OpenCode agent, or `SKILL.md` is still an error, and so is an oversize file outside the
+  provider folders.
+- The check does not look inside a skipped file, so a steepy-apex marker in one is not seen.
+  The scripts standard records this.
+
 ## v1.4.0 (2026-12-02)
 
 - Gear-3 `implement` now runs a security review before the whole-branch review. A dependency
