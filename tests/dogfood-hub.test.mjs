@@ -154,6 +154,8 @@ test('scripts standard locks bounded physical stable reads and canonical provide
   assert.match(scripts, /never follow[\s\S]*symlink[\s\S]*\.apex\/work[\s\S]*external/i);
   assert.match(scripts, /hub root[\s\S]*parent traversal[\s\S]*direct root symlink[\s\S]*physical identity/i);
   assert.match(scripts, /failed candidate read[\s\S]*controlled error[\s\S]*not absence/i);
+  assert.match(scripts, /provider file over the 1 MiB read bound at a non-contract path is a `warn`[\s\S]*skipped unread[\s\S]*third-party[\s\S]*contract paths[\s\S]*stays an error/i);
+  assert.match(scripts, /third blind spot[\s\S]*skipped unread[\s\S]*marker[\s\S]*not seen/i);
   assert.match(scripts, /reserved[\s\S]*\.apex\/work[\s\S]*physical identity[\s\S]*case alias[\s\S]*case-sensitive/i);
   assert.match(scripts, /portable provenance[\s\S]*every ordinary file[\s\S]*four provider namespaces[\s\S]*name[\s\S]*extension/i);
   assert.match(scripts, /node_modules[\s\S]*exact directory[\s\S]*not inspect[\s\S]*blind spot[\s\S]*near-name/i);

@@ -2394,6 +2394,99 @@ test('an oversized portable candidate is a controlled error, never absent proven
   assert.doesNotMatch(result.stderr, new RegExp(secret));
 });
 
+const OVERSIZE_BYTES = 1024 * 1024 + 1;
+const skippedOversizeWarn = (path) => (
+  `stable-read: ${path} exceeds 1048576 bytes; skipped (not a steepy-apex contract file)`
+);
+
+test('an oversize third-party file at a non-contract provider path is a skipped warn, not an error', () => {
+  const hub = mkdtempSync(join(tmpdir(), 'steepy-oversize-noncontract-'));
+  putPortable(hub, '.apex/_INDEX.md', '# Index\n');
+  const path = '.claude/skills/thirdparty/scripts/data/font-index.json';
+  const secret = 'SKIPPED_OVERSIZE_MARKER_MUST_NOT_BE_READ';
+  putPortable(hub, path, `<!-- steepy:generated:${secret}:v1 -->\n${'x'.repeat(OVERSIZE_BYTES)}`);
+
+  assert.deepEqual(collectViolations(hub), [{ level: 'warn', msg: skippedOversizeWarn(path) }]);
+  const cli = runValidator(hub);
+  assert.equal(cli.status, 0, cli.stderr);
+  assert.match(cli.stdout, /steepy validate-hub: OK/u);
+  assert.ok(cli.stderr.includes(`warn: ${skippedOversizeWarn(path)}`), cli.stderr);
+  assert.doesNotMatch(`${cli.stdout}\n${cli.stderr}`, new RegExp(secret, 'u'));
+  const quiet = captureMain(['--quiet', hub]);
+  assert.equal(quiet.code, 0, quiet.err);
+  assert.equal(`${quiet.out}${quiet.err}`, '');
+});
+
+test('oversize binary files at non-contract paths in every provider namespace are skipped warns', () => {
+  const hub = mkdtempSync(join(tmpdir(), 'steepy-oversize-noncontract-binary-'));
+  putPortable(hub, '.apex/_INDEX.md', '# Index\n');
+  const paths = [
+    '.agents/skills/thirdparty/data/index.json',
+    '.claude/skills/thirdparty/references/guide.md',
+    '.codex/vendor/thirdparty/model',
+    '.opencode/plugins/thirdparty/font.woff2',
+  ];
+  for (const path of paths) putPortable(hub, path, Buffer.alloc(OVERSIZE_BYTES, 0xff));
+
+  const violations = collectViolations(hub);
+  assert.deepEqual(violations.filter(({ level }) => level === 'error'), []);
+  assert.deepEqual(violations.map(({ msg }) => msg).sort(), paths.map(skippedOversizeWarn).sort());
+  assert.equal(runValidator(hub).status, 0);
+});
+
+test('an oversize file at every contract provider path stays a stable-read error', () => {
+  for (const path of [
+    '.claude/agents/web-agent.md',
+    '.claude/agents/team/helper.md',
+    '.codex/agents/web-agent.toml',
+    '.opencode/agents/web-agent.md',
+    '.claude/skills/thirdparty/SKILL.md',
+    '.claude/skills/thirdparty/nested/SKILL.md',
+    '.agents/skills/demo-bootstrap/SKILL.md',
+    '.agents/skills/thirdparty/nested/SKILL.md',
+  ]) {
+    const hub = mkdtempSync(join(tmpdir(), 'steepy-oversize-contract-'));
+    putPortable(hub, '.apex/_INDEX.md', '# Index\n');
+    putPortable(hub, path, 'x'.repeat(OVERSIZE_BYTES));
+
+    const violations = collectViolations(hub);
+    assert.ok(
+      violations.some(({ level, msg }) => level === 'error' && msg === `stable-read: ${path} exceeds 1048576 bytes`),
+      `${path}: ${JSON.stringify(violations)}`,
+    );
+    assert.ok(!violations.some(({ msg }) => msg.includes('skipped')), path);
+    const cli = runValidator(hub);
+    assert.equal(cli.status, 1, path);
+    assert.ok(cli.stderr.includes(`stable-read: ${path} exceeds 1048576 bytes`), cli.stderr);
+  }
+});
+
+test('an active portable project errors on an oversize contract file and only warns on a third-party one', () => {
+  const thirdParty = portableHub();
+  putPortable(thirdParty, '.claude/skills/thirdparty/SKILL.md', '# Third-party skill\n');
+  const data = '.claude/skills/thirdparty/scripts/data/font-index.json';
+  putPortable(thirdParty, data, 'x'.repeat(OVERSIZE_BYTES));
+  const violations = collectViolations(thirdParty);
+  assert.deepEqual(violations.filter(({ level }) => level === 'error'), []);
+  assert.ok(violations.some(({ level, msg }) => level === 'warn' && msg === skippedOversizeWarn(data)));
+  assert.equal(runValidator(thirdParty).status, 0);
+
+  for (const path of [
+    '.claude/agents/web-agent.md',
+    '.codex/agents/web-agent.toml',
+    '.opencode/agents/web-agent.md',
+    '.agents/skills/portable-demo-bootstrap/SKILL.md',
+    '.claude/skills/portable-demo-bootstrap/SKILL.md',
+  ]) {
+    const hub = portableHub();
+    putPortable(hub, path, 'x'.repeat(OVERSIZE_BYTES));
+    const cli = runValidator(hub);
+    assert.equal(cli.status, 1, path);
+    assert.ok(cli.stderr.includes(`stable-read: ${path} exceeds 1048576 bytes`), `${path}: ${cli.stderr}`);
+    assert.doesNotMatch(cli.stderr, /skipped/u, path);
+  }
+});
+
 test('permission-denied portable candidates and nested namespaces return controlled errors', {
   skip: process.platform === 'win32' || process.getuid?.() === 0,
 }, () => {
