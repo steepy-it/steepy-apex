@@ -96,8 +96,8 @@ Adapters declare configured host wiring, not a timeless host-runtime guarantee. 
 - Adapters own concrete model apply/degrade from the controller's effective abstract tier, then
   return direct provider usage evidence and capability evidence. They never choose controller
   policy, infer usage, or turn a missing provider capability into a synthetic success.
-  For Codex, the stable mapping provenance is the official OpenAI model guide at
-  `https://developers.openai.com/api/docs/guides/latest-model`. `applied` means the concrete model
+  For Codex, the stable mapping provenance is the official OpenAI models page at
+  `https://developers.openai.com/api/docs/models`. `applied` means the concrete model
   selection argument is present; provider acceptance is known only from process success/failure.
   OpenCode deliberately degrades by default until a verified mapping is injected.
 - A tier mapping is a cost/capability ladder, so every row ascends: `cheap` is that harness's small

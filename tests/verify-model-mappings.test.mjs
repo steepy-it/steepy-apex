@@ -95,13 +95,13 @@ test('catalog verdicts: provider absent from the catalog is UNKNOWN (no evidence
   assert.ok(verdicts.filter((v) => v.provider !== 'zai-coding-plan').every((v) => v.verdict === 'OK'));
 });
 
-test('source verdicts: codex openai guide snapshot confirms the aliased ids', () => {
+test('source verdicts: codex openai models-page snapshot confirms the aliased ids', () => {
   const verdicts = verdictsFromSource(fixture('codex-openai-source-ok.md'), 'openai');
   assert.equal(verdicts.length, 3);
   assert.ok(verdicts.every((v) => v.verdict === 'OK'), JSON.stringify(verdicts));
   const top = verdicts.find((v) => v.tier === 'most-capable');
-  assert.equal(top.alias, 'gpt-6.1-sol');
-  assert.ok(top.evidence.includes('gpt-6.1-sol'));
+  assert.equal(top.alias, 'gpt-6.2-sol');
+  assert.ok(top.evidence.includes('gpt-6.2-sol'));
 });
 
 test('source verdicts: a drifted repeated openai top rung is STALE on both tiers with a prefixed proposal', () => {
@@ -109,9 +109,9 @@ test('source verdicts: a drifted repeated openai top rung is STALE on both tiers
   const stale = verdicts.filter((v) => v.verdict === 'STALE');
   assert.deepEqual(stale.map((v) => v.tier), ['standard', 'most-capable']);
   for (const v of stale) {
-    assert.equal(v.configured, 'openai/gpt-6.1-sol');
-    assert.equal(v.observed, 'gpt-6.2-sol');
-    assert.equal(v.proposedModel, 'openai/gpt-6.2-sol');
+    assert.equal(v.configured, 'openai/gpt-6.2-sol');
+    assert.equal(v.observed, 'gpt-6.3-sol');
+    assert.equal(v.proposedModel, 'openai/gpt-6.3-sol');
   }
   assert.equal(verdicts.filter((v) => v.verdict === 'OK').length, 1);
 });

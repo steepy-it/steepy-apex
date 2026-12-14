@@ -5,5 +5,5 @@ anthropic/claude-haiku-5-5          anthropic
 anthropic/claude-sonnet-5-5         anthropic
 anthropic/claude-opus-5-5           anthropic
 openai/gpt-6-luna                   openai
-openai/gpt-6.1-sol                  openai
+openai/gpt-6.2-sol                  openai
 openai/gpt-6-astra                  openai

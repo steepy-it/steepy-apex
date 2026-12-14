@@ -10,7 +10,7 @@
 //
 // Evidence sources per harness (SUPPORTED_HARNESSES):
 //   opencode — `opencode models` catalog output, all configured providers.
-//   codex    — the CODEX_MODEL_MAPPING_SOURCE guide, openai aliased ids.
+//   codex    — the CODEX_MODEL_MAPPING_SOURCE models page, openai aliased ids.
 //   claude   — the ANTHROPIC_MODEL_MAPPING_SOURCE catalog, the anthropic
 //              table's snapshot ids (the ids OpenCode uses). Claude Code's own
 //              haiku/sonnet/opus aliases float and need no freshness check.
