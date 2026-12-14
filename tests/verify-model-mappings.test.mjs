@@ -15,6 +15,7 @@ import {
   verdictsFromCatalog,
   verdictsFromSource,
   renderPatch,
+  clipEvidence,
 } from '../scripts/verify-model-mappings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -176,6 +177,32 @@ test('CLI: claude snapshot-id check confirms the anthropic snapshot offline (exi
   const run = runCli(['--harness', 'claude', '--source-file', `anthropic=${join(fixturesDir, 'claude-anthropic-source-ok.md')}`]);
   assert.equal(run.status, 0, run.stderr);
   assert.doesNotMatch(run.stdout, / STALE \S/);
+});
+
+test('clipEvidence keeps a short line whole and clips a long one around the id', () => {
+  assert.equal(clipEvidence('  - `claude-haiku-5-5` — fastest  ', 'claude-haiku-5-5'), '- `claude-haiku-5-5` — fastest');
+  const long = `${'a'.repeat(5000)}<code>gpt-6-luna</code>${'b'.repeat(5000)}`;
+  const clipped = clipEvidence(long, 'gpt-6-luna', 20);
+  assert.equal(clipped, `…${'a'.repeat(14)}<code>gpt-6-luna</code>${'b'.repeat(13)}…`);
+  assert.ok(clipEvidence(`${'x'.repeat(500)} glm-5.3 ${'y'.repeat(500)}`, 'zai-coding-plan/glm-5.3', 10)
+    .includes('glm-5.3'), 'a provider/model id falls back to its model part');
+  assert.equal(clipEvidence('z'.repeat(500), 'absent-id', 10), `${'z'.repeat(20)}…`);
+});
+
+test('CLI: a one-line minified source page prints short evidence lines and the summary', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'steepy-vmm-minified-'));
+  try {
+    const page = join(dir, 'page.html');
+    const ids = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+    writeFileSync(page, ids.map((id) => `${'<div class="x">'.repeat(4000)}<code>${id}</code>`).join(''));
+    const run = runCli(['--harness', 'claude', '--source-file', `anthropic=${page}`]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.length < 2000, `stdout is ${run.stdout.length} bytes`);
+    for (const id of ids) assert.match(run.stdout, new RegExp(`evidence: …[^\\n]*<code>${id}</code>`));
+    assert.match(run.stdout, /^summary: 3 OK, 0 STALE, 0 UNKNOWN/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('CLI: claude source with no family ids reports UNKNOWN and exits 0', () => {

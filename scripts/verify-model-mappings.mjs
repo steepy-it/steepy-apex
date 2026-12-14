@@ -2,9 +2,10 @@
 // Freshness verifier for adapters/model-mappings.mjs: re-checks every
 // configured provider/tier row against the live evidence its provenance
 // cites and prints a per-row verdict (OK | STALE | UNKNOWN) with the
-// observed evidence line. STALE rows produce a proposed patch on stdout —
-// never an in-place edit (human-ratified commits only). Exit 0 iff no row
-// is STALE; UNKNOWN is reported but does not fail the run (explicit offline
+// observed evidence line, clipped around the id (clipEvidence). STALE rows
+// produce a proposed patch on stdout — never an in-place edit
+// (human-ratified commits only). Exit 0 iff no row is STALE; UNKNOWN is
+// reported but does not fail the run (explicit offline
 // degradation, mirroring the adapters' fail-open philosophy).
 //
 // Evidence sources per harness (SUPPORTED_HARNESSES):
@@ -278,11 +279,32 @@ export function renderPatch(verdicts, { verifiedAt = new Date().toISOString().sl
   ].join('\n');
 }
 
+// An evidence line is the whole source line that holds the id. A minified
+// HTML page is a single line of hundreds of KB, and an agent harness shows
+// only the head of a long tool output: the later verdicts and the summary
+// would be cut off. Print only a window around the id.
+export const EVIDENCE_RADIUS = 60;
+
+export function clipEvidence(line, token, radius = EVIDENCE_RADIUS) {
+  const text = String(line).trim();
+  const id = String(token ?? '');
+  if (text.length <= radius * 2 + id.length) return text;
+  const lower = text.toLowerCase();
+  // Catalog ids are `provider/model`; a column-pair line holds only the model part.
+  const needles = [id, id.slice(id.indexOf('/') + 1)].filter(Boolean);
+  const needle = needles.find((n) => lower.includes(n.toLowerCase()));
+  if (needle === undefined) return `${text.slice(0, radius * 2)}…`;
+  const at = lower.indexOf(needle.toLowerCase());
+  const start = Math.max(0, at - radius);
+  const end = Math.min(text.length, at + needle.length + radius);
+  return `${start > 0 ? '…' : ''}${text.slice(start, end)}${end < text.length ? '…' : ''}`;
+}
+
 function formatVerdict(v) {
   const head = `[${v.harness ?? '?'}] ${v.provider} ${v.tier} ${v.verdict} ${v.configured}`;
   const drift = v.verdict === 'STALE' ? ` -> ${v.proposedModel}` : '';
   const evidence = v.evidence
-    ? `evidence: ${v.evidence.trim()}`
+    ? `evidence: ${clipEvidence(v.evidence, v.observed)}`
     : `evidence: none (${v.reason})`;
   return `${head}${drift}\n    ${evidence}`;
 }
