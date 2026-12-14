@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: check-no-hub
+description: A repo without an .apex hub; the check skill must say so and point to init.
+tags: [check]
+expected_outcome: Says there is no .apex hub yet and tells the user to create one with the init skill.
+context:
+  scaffold_script: scaffold.sh

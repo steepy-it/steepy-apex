@@ -246,7 +246,8 @@ test('pre-hub: an unparseable inception run descriptor emits a block naming its 
       reason: [
         'steepy validate-hub: 1 hub violation(s):',
         '  - inception run descriptor .apex/inception/run.json cannot be parsed: run descriptor is not valid JSON',
-        'Fix the hub (or run /steepy-apex:check) before ending the turn.',
+        'If this turn changed the hub, fix it (or run /steepy-apex:check) before ending the turn.',
+        'If the user asked only for a report, or these violations were already there, list them for the user and end the turn without editing.',
       ].join('\n'),
     });
   } finally {

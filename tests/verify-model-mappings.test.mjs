@@ -15,6 +15,7 @@ import {
   verdictsFromCatalog,
   verdictsFromSource,
   renderPatch,
+  clipEvidence,
 } from '../scripts/verify-model-mappings.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -94,13 +95,13 @@ test('catalog verdicts: provider absent from the catalog is UNKNOWN (no evidence
   assert.ok(verdicts.filter((v) => v.provider !== 'zai-coding-plan').every((v) => v.verdict === 'OK'));
 });
 
-test('source verdicts: codex openai guide snapshot confirms the aliased ids', () => {
+test('source verdicts: codex openai models-page snapshot confirms the aliased ids', () => {
   const verdicts = verdictsFromSource(fixture('codex-openai-source-ok.md'), 'openai');
   assert.equal(verdicts.length, 3);
   assert.ok(verdicts.every((v) => v.verdict === 'OK'), JSON.stringify(verdicts));
   const top = verdicts.find((v) => v.tier === 'most-capable');
-  assert.equal(top.alias, 'gpt-6.1-sol');
-  assert.ok(top.evidence.includes('gpt-6.1-sol'));
+  assert.equal(top.alias, 'gpt-6.2-sol');
+  assert.ok(top.evidence.includes('gpt-6.2-sol'));
 });
 
 test('source verdicts: a drifted repeated openai top rung is STALE on both tiers with a prefixed proposal', () => {
@@ -108,9 +109,9 @@ test('source verdicts: a drifted repeated openai top rung is STALE on both tiers
   const stale = verdicts.filter((v) => v.verdict === 'STALE');
   assert.deepEqual(stale.map((v) => v.tier), ['standard', 'most-capable']);
   for (const v of stale) {
-    assert.equal(v.configured, 'openai/gpt-6.1-sol');
-    assert.equal(v.observed, 'gpt-6.2-sol');
-    assert.equal(v.proposedModel, 'openai/gpt-6.2-sol');
+    assert.equal(v.configured, 'openai/gpt-6.2-sol');
+    assert.equal(v.observed, 'gpt-6.3-sol');
+    assert.equal(v.proposedModel, 'openai/gpt-6.3-sol');
   }
   assert.equal(verdicts.filter((v) => v.verdict === 'OK').length, 1);
 });
@@ -176,6 +177,32 @@ test('CLI: claude snapshot-id check confirms the anthropic snapshot offline (exi
   const run = runCli(['--harness', 'claude', '--source-file', `anthropic=${join(fixturesDir, 'claude-anthropic-source-ok.md')}`]);
   assert.equal(run.status, 0, run.stderr);
   assert.doesNotMatch(run.stdout, / STALE \S/);
+});
+
+test('clipEvidence keeps a short line whole and clips a long one around the id', () => {
+  assert.equal(clipEvidence('  - `claude-haiku-5-5` — fastest  ', 'claude-haiku-5-5'), '- `claude-haiku-5-5` — fastest');
+  const long = `${'a'.repeat(5000)}<code>gpt-6-luna</code>${'b'.repeat(5000)}`;
+  const clipped = clipEvidence(long, 'gpt-6-luna', 20);
+  assert.equal(clipped, `…${'a'.repeat(14)}<code>gpt-6-luna</code>${'b'.repeat(13)}…`);
+  assert.ok(clipEvidence(`${'x'.repeat(500)} glm-5.3 ${'y'.repeat(500)}`, 'zai-coding-plan/glm-5.3', 10)
+    .includes('glm-5.3'), 'a provider/model id falls back to its model part');
+  assert.equal(clipEvidence('z'.repeat(500), 'absent-id', 10), `${'z'.repeat(20)}…`);
+});
+
+test('CLI: a one-line minified source page prints short evidence lines and the summary', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'steepy-vmm-minified-'));
+  try {
+    const page = join(dir, 'page.html');
+    const ids = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+    writeFileSync(page, ids.map((id) => `${'<div class="x">'.repeat(4000)}<code>${id}</code>`).join(''));
+    const run = runCli(['--harness', 'claude', '--source-file', `anthropic=${page}`]);
+    assert.equal(run.status, 0, run.stderr);
+    assert.ok(run.stdout.length < 2000, `stdout is ${run.stdout.length} bytes`);
+    for (const id of ids) assert.match(run.stdout, new RegExp(`evidence: …[^\\n]*<code>${id}</code>`));
+    assert.match(run.stdout, /^summary: 3 OK, 0 STALE, 0 UNKNOWN/m);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('CLI: claude source with no family ids reports UNKNOWN and exits 0', () => {

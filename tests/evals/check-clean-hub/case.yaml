@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: check-clean-hub
+description: A coherent hub; the check skill must say so and invent no problems.
+tags: [check]
+expected_outcome: Says the doc graph is coherent and reports no violations.
+context:
+  scaffold_script: scaffold.sh

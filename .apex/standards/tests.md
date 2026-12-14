@@ -6,7 +6,7 @@
 - Owns: the `node --test` suites under `tests/` and fixtures under `tests/fixtures/`; asserts
   engine, scaffold, and workflow behavior, plus **doc-content-lock** suites that read and
   regex-assert the markdown/JSON in `skills/`, `templates/`, and root docs (README, RELEASE,
-  `package.json`, plugin manifests).
+  `package.json`, plugin manifests). Also owns the paid `claude plugin eval` suite under `tests/evals/`, kept out of `npm test`: see [plugin evals](../../docs/maintainers/plugin-evals.md).
 - Does NOT own: the code under test (→ `scripts`) or the templates/skills it exercises.
 - Exemplar: `tests/validate-hub.test.mjs`
 

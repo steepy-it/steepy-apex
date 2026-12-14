@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: check-planted-defects
+description: A hub with three planted defects; the check skill must report all three and invent none.
+tags: [check]
+expected_outcome: Reports the orphan release-notes.md, the broken link to standards/api.md and the unrouted payments-agent.
+context:
+  scaffold_script: scaffold.sh
