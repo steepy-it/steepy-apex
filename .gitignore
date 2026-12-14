@@ -8,5 +8,8 @@ docs/brand/
 !.claude/skills/steepy-apex-bootstrap
 /skills-lock.json
 
+# Plugin eval run output (reports, transcripts, cost estimates).
+/tests/evals/results/
+
 # Local workflow artifacts must never enter release history.
 /.apex/work/

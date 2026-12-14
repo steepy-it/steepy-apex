@@ -5,7 +5,7 @@
 // functions only — no IO, no engine-script imports (adapters standard).
 
 export const CODEX_MODEL_MAPPING_SOURCE =
-  'https://developers.openai.com/api/docs/guides/latest-model';
+  'https://developers.openai.com/api/docs/models';
 export const ANTHROPIC_MODEL_MAPPING_SOURCE =
   'https://docs.anthropic.com/en/docs/about-claude/models/overview';
 const ANTHROPIC_ALIAS_SOURCE = 'https://code.claude.com/docs/en/model-config';
@@ -51,14 +51,17 @@ export const PROVIDER_MODEL_MAPPINGS = Object.freeze({
     'anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5',
     '2026-11-17',
   ),
-  // GPT-6 ladder (human-ratified 2026-11-17): gpt-6.1-sol supersedes
-  // gpt-6-sol at the same price and tops the ladder. gpt-6-astra stays off it,
-  // as Fable does for anthropic — astra ($10/$50, 5x sol) is priced above
-  // Fable 5.2 ($8/$40), so it is reached only by a ledgered override.
+  // GPT-6 ladder (human-ratified 2026-12-14): gpt-6.2-sol ("Latest",
+  // price-performance balance) supersedes gpt-6.1-sol at the same price
+  // ($2/$10) and tops the ladder; gpt-6-luna stays the cost-sensitive rung.
+  // The astra line stays off it, as Fable does for anthropic — astra is priced
+  // above Fable 5.2, so it is reached only by a ledgered override, and the
+  // Codex docs say the flagship can vary by plan. The source is the models
+  // overview: the latest-model guide names only the flagship, no cheap model.
   openai: tierRows(
     CODEX_MODEL_MAPPING_SOURCE,
-    'openai/gpt-6-luna', 'openai/gpt-6.1-sol', 'openai/gpt-6.1-sol',
-    '2026-11-17',
+    'openai/gpt-6-luna', 'openai/gpt-6.2-sol', 'openai/gpt-6.2-sol',
+    '2026-12-14',
   ),
 });
 

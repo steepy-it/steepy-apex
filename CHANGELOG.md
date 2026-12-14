@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.4.2 (2026-12-14)
+
+- When the hub has violations, the Stop hook still stops the turn once, but it no longer pushes
+  the agent to edit files you did not ask it to change. If the turn changed the hub, the agent
+  fixes it. If you asked only for a report, or the violations were already there, it lists them
+  and ends the turn without editing.
+- `check` now sees every row of the model-mapping check. The check printed the whole line of the
+  provider page as evidence. On a compressed HTML page that line is the whole page, about 860 KB
+  in total, and the agent saw only the start: later rows such as STALE and the summary were cut
+  off. Each evidence line now shows only the text around the model id, about 3 KB in total.
+- The OpenAI standard and most-capable tiers move from `gpt-6.1-sol` to `gpt-6.2-sol`, at the
+  same price. The cheap tier stays on `gpt-6-luna`. The check reads OpenAI's models page
+  instead of the latest-model guide, which names only the flagship model, so the cheap tier no
+  longer reads as STALE.
+- New for maintainers: a `claude plugin eval` suite for `check` under `tests/evals/`, run with
+  and without the plugin. It is paid and stays out of `npm test`; see
+  `docs/maintainers/plugin-evals.md`.
+
 ## v1.4.1 (2026-12-09)
 
 - `validate-hub` no longer fails on a large file that another tool installs in a provider

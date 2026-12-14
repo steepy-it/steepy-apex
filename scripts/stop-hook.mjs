@@ -25,7 +25,8 @@ if (violations.length === 0) {
 }
 const reason = `steepy validate-hub: ${violations.length} hub violation(s):\n` +
   violations.map((v) => `  - ${v.msg}`).join('\n') +
-  `\nFix the hub (or run /steepy-apex:check) before ending the turn.`;
+  `\nIf this turn changed the hub, fix it (or run /steepy-apex:check) before ending the turn.` +
+  `\nIf the user asked only for a report, or these violations were already there, list them for the user and end the turn without editing.`;
 if (stopActive) {
   process.stderr.write(reason + '\n');
   process.exit(0);
