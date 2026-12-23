@@ -1,0 +1,12 @@
+{
+  "models": [
+    { "slug": "gpt-6-sol", "priority": 12, "visibility": "list" },
+    { "slug": "gpt-6.2-sol", "priority": 8, "visibility": "list" },
+    { "slug": "gpt-6-luna", "priority": 10, "visibility": "list" },
+    { "slug": "gpt-7.1-sol", "priority": 0, "visibility": "hide" },
+    { "slug": "gpt-7-sol-healthcare", "priority": 1, "visibility": "list" },
+    { "slug": "gpt-7-sol", "priority": 2, "visibility": "list" },
+    { "slug": "gpt-7-astra", "priority": 3, "visibility": "list" },
+    { "slug": "gpt-7-luna", "priority": 4, "visibility": "list" }
+  ]
+}

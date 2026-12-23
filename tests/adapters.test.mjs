@@ -1845,6 +1845,7 @@ describe('headless adapter model-tier routing', () => {
   const tiers = ['cheap', 'standard', 'most-capable'];
   const claudeModels = ['haiku', 'sonnet', 'opus'];
   const codexModels = ['gpt-6-luna', 'gpt-6.2-sol', 'gpt-6.2-sol'];
+  const efforts = ['high', 'medium', 'high'];
   // Frontier models per harness: the tier ladder must never resolve one of these
   // for `cheap`, or every mechanical task runs on the most expensive model.
   const frontierModels = {
@@ -1894,7 +1895,9 @@ describe('headless adapter model-tier routing', () => {
         '--forward-subagent-text',
         '--name', 'phase-controller',
         '--model', claudeModels[index],
+        '--effort', efforts[index],
       ]);
+      assert.equal(descriptor.effort, efforts[index]);
     });
 
     it(`applies Codex ${tier} with the concrete model argument while preserving flags and ordering`, () => {
@@ -1904,9 +1907,10 @@ describe('headless adapter model-tier routing', () => {
       assert.equal(descriptor.modelSelection, 'applied');
       assert.equal(descriptor.degradationReason, undefined);
       assert.deepEqual(descriptor.args, [
-        '--model', codexModels[index], 'exec', '--dangerously-bypass-approvals-and-sandbox',
-        '--color', 'never', '--json', prompt,
+        '--model', codexModels[index], 'exec', '--effort', efforts[index],
+        '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json', prompt,
       ]);
+      assert.equal(descriptor.effort, efforts[index]);
     });
 
     it(`visibly degrades OpenCode ${tier} without a verified mapping or model argument`, () => {
@@ -1918,8 +1922,82 @@ describe('headless adapter model-tier routing', () => {
       assert.deepEqual(descriptor.args, [
         'run', '--auto', '--format', 'json', '--title', 'phase-controller', prompt,
       ]);
+      assert.ok(!('effort' in descriptor));
     });
   }
+
+  const effortOf = (args) => (args.includes('--effort') ? args[args.indexOf('--effort') + 1] : null);
+
+  it('passes a chosen effort level instead of the tier default', () => {
+    for (const harness of ['claude', 'codex']) {
+      for (const level of ['low', 'medium', 'high', 'xhigh', 'max']) {
+        const descriptor = descriptorFor(harness, 'standard', { effort: level });
+        assert.equal(descriptor.effort, level);
+        assert.equal(effortOf(descriptor.args), level);
+      }
+    }
+  });
+
+  it('passes no effort when the caller sets it to null', () => {
+    for (const harness of ['claude', 'codex']) {
+      const descriptor = descriptorFor(harness, 'standard', { effort: null });
+      assert.equal(descriptor.effort, null);
+      assert.ok(!descriptor.args.includes('--effort'));
+    }
+  });
+
+  it('places a chosen effort correctly when no tier is requested', () => {
+    const claude = headlessCommand('claude', prompt, { effort: 'low' });
+    assert.deepEqual(claude.args.slice(-2), ['--effort', 'low']);
+    assert.equal(claude.effort, 'low');
+    const codex = headlessCommand('codex', prompt, { effort: 'low' });
+    assert.deepEqual(codex.args.slice(0, 3), ['exec', '--effort', 'low']);
+    assert.equal(codex.effort, 'low');
+  });
+
+  it('keeps the plain args and keys without a tier and without an effort', () => {
+    for (const extra of [{}, { effort: null }]) {
+      for (const harness of ['claude', 'codex']) {
+        const descriptor = headlessCommand(harness, prompt, extra);
+        assert.ok(!descriptor.args.includes('--effort'));
+        assert.ok(!('effort' in descriptor));
+      }
+    }
+    assert.deepEqual(headlessCommand('codex', prompt).args, [
+      'exec', '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json', prompt,
+    ]);
+  });
+
+  it('never passes an effort to OpenCode', () => {
+    const descriptor = descriptorFor('opencode', 'standard', { effort: 'max' });
+    assert.ok(!descriptor.args.includes('--effort'));
+    assert.ok(!('effort' in descriptor));
+  });
+
+  it('rejects an unknown effort and names the levels', () => {
+    for (const harness of ['claude', 'codex', 'opencode']) {
+      for (const effort of ['', 'ultra', 'persistent', 'High', 1, {}]) {
+        assert.throws(
+          () => descriptorFor(harness, 'standard', { effort }),
+          { name: 'TypeError', message: /low, medium, high, xhigh, max/ },
+        );
+      }
+    }
+  });
+
+  it('uses an injected Codex mapping and falls back to the table for an omitted tier', () => {
+    const modelMappings = { standard: 'gpt-7-sol' };
+    const injected = descriptorFor('codex', 'standard', { modelMappings });
+    assert.equal(injected.resolvedModel, 'gpt-7-sol');
+    assert.deepEqual(injected.args.slice(0, 3), ['--model', 'gpt-7-sol', 'exec']);
+    assert.equal(descriptorFor('codex', 'cheap', { modelMappings }).resolvedModel, 'gpt-6-luna');
+  });
+
+  it('ignores injected mappings for Claude Code', () => {
+    const descriptor = descriptorFor('claude', 'standard', { modelMappings: { standard: 'other-model' } });
+    assert.equal(descriptor.resolvedModel, 'sonnet');
+    assert.ok(!descriptor.args.includes('other-model'));
+  });
 
   it('never resolves a frontier model for the cheap tier, and resolves the expected distinct models', () => {
     for (const harness of ['claude', 'codex']) {
@@ -2149,6 +2227,109 @@ describe('model-mappings module (adapters/model-mappings.mjs)', () => {
     assert.equal(mm.bareModelMappingsForHarness(''), undefined);
     assert.equal(mm.bareModelMappingsForHarness(undefined), undefined);
     assert.equal(mm.bareModelMappingsForHarness('toString'), undefined, 'prototype keys must not resolve');
+  });
+
+  const fixtureText = () => readFileSync(
+    join(here, 'fixtures', 'model-mappings', 'codex-debug-models.json'), 'utf8',
+  );
+  const fromList = { source: 'codex-list', reason: null };
+  const fromTable = (reason) => ({ source: 'table', reason });
+  const tableModels = { cheap: 'gpt-6-luna', standard: 'gpt-6.2-sol', 'most-capable': 'gpt-6.2-sol' };
+  const listOf = (...models) => JSON.stringify({ models });
+  const entry = (slug, priority, visibility = 'list') => ({ slug, priority, visibility });
+
+  it('exports the effort levels and the effort of each tier', () => {
+    assert.deepEqual(mm.EFFORT_LEVELS, ['low', 'medium', 'high', 'xhigh', 'max']);
+    assert.deepEqual(mm.EFFORT_BY_TIER, { cheap: 'high', standard: 'medium', 'most-capable': 'high' });
+    assert.ok(Object.isFrozen(mm.EFFORT_LEVELS));
+    assert.ok(Object.isFrozen(mm.EFFORT_BY_TIER));
+  });
+
+  it('picks the highest visible plain version of each family from the Codex list', () => {
+    const picked = mm.selectCodexTierModels(fixtureText());
+    // Hidden (gpt-7.1-sol), variant (gpt-7-sol-healthcare), other family and
+    // older models all stay out.
+    assert.deepEqual(picked.models, { cheap: 'gpt-7-luna', standard: 'gpt-7-sol', 'most-capable': 'gpt-7-sol' });
+    assert.deepEqual(picked.sources, { cheap: fromList, standard: fromList, 'most-capable': fromList });
+    assert.ok(Object.isFrozen(picked));
+    assert.ok(Object.isFrozen(picked.models));
+    assert.ok(Object.isFrozen(picked.sources));
+    for (const tier of tiers) assert.ok(Object.isFrozen(picked.sources[tier]));
+  });
+
+  it('picks the highest Codex version whatever its priority and its place in the list', () => {
+    const standardOf = (...models) => mm.selectCodexTierModels(listOf(...models)).models.standard;
+    for (const [highest, ...others] of [
+      ['gpt-7-sol', 'gpt-6.2-sol'],
+      ['gpt-8.1-sol', 'gpt-8-sol'],
+      ['gpt-6.10-sol', 'gpt-6.9-sol', 'gpt-6.2-sol'],
+      ['gpt-10-sol', 'gpt-9.9-sol'],
+      ['gpt-6.2.1-sol', 'gpt-6.2-sol', 'gpt-6.1.9-sol'],
+    ]) {
+      const older = others.map((slug, index) => entry(slug, index + 1));
+      assert.equal(standardOf(entry(highest, 99), ...older), highest);
+      assert.equal(standardOf(...older, entry(highest, 99)), highest);
+      // The priority number is not needed at all.
+      assert.equal(standardOf(...older, { slug: highest, visibility: 'list' }), highest);
+    }
+    // Two spellings of one version: the first in the list stays.
+    assert.equal(standardOf(entry('gpt-8-sol', 2), entry('gpt-8.0-sol', 1)), 'gpt-8-sol');
+  });
+
+  it('skips unusable Codex entries', () => {
+    const picked = mm.selectCodexTierModels(listOf(
+      null,
+      'gpt-9-sol',
+      { slug: 9, visibility: 'list' },
+      { slug: 'gpt-9-sol' },
+      entry('gpt-9-sol', 1, 'hide'),
+      entry('gpt-9.-sol', 1),
+      entry('gpt-9-sol-healthcare', 1),
+      entry('gpt-8-sol', 5),
+      entry('gpt-8-luna', 5),
+    ));
+    assert.equal(picked.models.standard, 'gpt-8-sol');
+    assert.equal(picked.models.cheap, 'gpt-8-luna');
+  });
+
+  it('skips a Codex name longer than 64 characters', () => {
+    const slugOf = (length) => `gpt-${'9'.repeat(length - 'gpt--sol'.length)}-sol`;
+    assert.equal(slugOf(64).length, 64);
+    const pick = (slug) => mm.selectCodexTierModels(listOf(entry('gpt-7-sol', 1), entry(slug, 2))).models.standard;
+    assert.equal(pick(slugOf(64)), slugOf(64));
+    assert.equal(pick(slugOf(65)), 'gpt-7-sol');
+    // Long enough to overflow the stack of the name check.
+    const huge = `gpt-9${'.9'.repeat(7_500_000)}-sol`;
+    assert.equal(pick(huge), 'gpt-7-sol');
+    const alone = mm.selectCodexTierModels(listOf(entry(huge, 1)));
+    assert.deepEqual(alone.models, tableModels);
+    assert.deepEqual(alone.sources.standard, fromTable('the list has no visible gpt-<version>-sol model'));
+  });
+
+  it('falls back to the table only for the family the Codex list lacks', () => {
+    const missing = (family) => fromTable(`the list has no visible gpt-<version>-${family} model`);
+    const noLuna = mm.selectCodexTierModels(listOf(entry('gpt-7-sol', 2), entry('gpt-7-luna', 1, 'hide')));
+    assert.deepEqual(noLuna.models, { cheap: 'gpt-6-luna', standard: 'gpt-7-sol', 'most-capable': 'gpt-7-sol' });
+    assert.deepEqual(noLuna.sources, { cheap: missing('luna'), standard: fromList, 'most-capable': fromList });
+    const noSol = mm.selectCodexTierModels(listOf(entry('gpt-7-luna', 1)));
+    assert.deepEqual(noSol.models, { cheap: 'gpt-7-luna', standard: 'gpt-6.2-sol', 'most-capable': 'gpt-6.2-sol' });
+    assert.deepEqual(noSol.sources, { cheap: fromList, standard: missing('sol'), 'most-capable': missing('sol') });
+  });
+
+  it('uses the table for every tier when the Codex list is unreadable', () => {
+    const unreadable = fromTable('the model list is unreadable');
+    for (const text of ['', 'not json', 'null', '42', '[]', '{}', '{"models":{}}', undefined, null]) {
+      const picked = mm.selectCodexTierModels(text);
+      assert.deepEqual(picked.models, tableModels, String(text));
+      assert.deepEqual(picked.sources, { cheap: unreadable, standard: unreadable, 'most-capable': unreadable });
+    }
+  });
+
+  it('uses the table with the given failure reason and does not read the list', () => {
+    const failed = fromTable('codex debug models exited 1');
+    const picked = mm.selectCodexTierModels(fixtureText(), 'codex debug models exited 1');
+    assert.deepEqual(picked.models, tableModels);
+    assert.deepEqual(picked.sources, { cheap: failed, standard: failed, 'most-capable': failed });
   });
 
   it('contains no engine-script import, no CLAUDE_* reference, and no absolute/user-home path literal', () => {

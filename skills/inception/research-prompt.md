@@ -10,6 +10,7 @@ changes the repository: the report is its only write there.
 ```
 Subagent (researcher):
   model: standard  # abstract tier; the dispatcher translates the tier to a concrete model
+  effort: medium
   description: "Research [QUESTION] for an inception run"
   prompt: |
     You are a researcher for an inception run: a project that turns an idea into a minimal,

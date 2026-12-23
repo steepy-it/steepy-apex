@@ -24,6 +24,7 @@ diff, report, or test transcript may appear in the response.
 ```
 Subagent (<surface>-agent):
   model: <tier>  # task Complexity: cheap for transcription, standard for integration, most-capable for design/subtle; the agent's own model is the floor
+  effort: <level>  # the tier's effort; none when the agent's own file sets one
   description: "Implement Task N: <task name>"
   prompt: |
     You are implementing one task of a hub-governed (.apex/) plan. Work only on this task.

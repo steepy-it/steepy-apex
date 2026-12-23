@@ -72,7 +72,7 @@ On `autopilot`:
    ```
 
    Keep the verdict text and gear unchanged — only turn the one-line comment into this multi-line contract block, so the closing `-->` moves to its own line at the end (`parseContract` reads the contract only when every field sits inside that one HTML comment). `harness` = the current harness. The `budget` field is rejected on fresh and resumed gear-3 contracts; do not author it. Write `log-mode: safe` by default and ask no logging question. Offer `exact` only when the user explicitly requests sensitive exact capture: warn that exact raw logs may contain secrets, write `log-mode: exact`, and state that the conductor will print and record `EXACT_LOGGING`.
-3. Launch the conductor in background: `node <engine-root>/scripts/autopilot.mjs <spec-path>`.
+3. Launch the conductor in background: `node <engine-root>/scripts/autopilot.mjs <spec-path>`. When the user named an effort for the run, add `--effort <level>` (`low`, `medium`, `high`, `xhigh` or `max`; Claude Code and Codex only), and add it again on a resume.
 4. Report the run's status path and live artifacts: `.apex/work/tasks/<spec-basename>/autopilot-status.md`, per-attempt readable `phase-<n>-attempt-<m>.log`, per-attempt raw `phase-<n>-attempt-<m>.raw.jsonl`, and aggregate `phase-<n>.log`. Report the native open/resume reference when supported. The run is no-steer: it halts on anything needing a human, and its branch-only boundary is stop-before-PR (`READY_FOR_PR`). The version-bump/PR decision (review Step 5) stays human, in an interactive session.
 
 Drive mode adds nothing to the manual path: no new question is asked at gears 1-2, and answering `manual` changes nothing downstream.

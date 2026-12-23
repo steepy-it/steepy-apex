@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { headlessCommand } from '../adapters/headless.mjs';
+import { bareModelMappingsForHarness } from '../adapters/model-mappings.mjs';
 import { collectHeadlessChannel } from '../scripts/cost-report.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -591,6 +592,16 @@ describe('autopilot conductor loop', () => {
       assert.match(prompt, /echo both.*status marker/i);
     });
 
+    it('adds the user effort to both prompt forms, and nothing without it', () => {
+      const sentence = 'The user chose effort `low` for this whole run (`--effort`): pass it at every subagent launch, unless the specialist\'s own file sets one.';
+      const identity = { runId: '12345678-1234-4234-8234-123456789abc', attempt: 1 };
+      for (const correlation of [identity, { ...identity, manifestPath: '.apex/work/tasks/topic/context/phase-plan-attempt-1.json' }]) {
+        const without = autopilot.phasePrompt('plan', '/repo/spec.md', correlation);
+        assert.doesNotMatch(without, /effort/);
+        assert.equal(autopilot.phasePrompt('plan', '/repo/spec.md', { ...correlation, effort: 'low' }), `${without} ${sentence}`);
+      }
+    });
+
     it('names the attempt manifest as authoritative without inlining upstream bodies', () => {
       const prompt = autopilot.phasePrompt('review', '/repo/spec.md', {
         runId: '12345678-1234-4234-8234-123456789abc',
@@ -968,6 +979,8 @@ UPSTREAM_BODY_SENTINEL_MUST_NOT_BE_IN_PROMPT
         commandFor: stubCommandFor,
         cwd: run.dir,
         opencodeConfig: { env: vars, homedir: () => fixtureHome },
+        // A failed command: no test reaches the real `codex` through the probe.
+        launchProbe: () => ({ status: 1, stdout: '' }),
         liveStdout: capture(out),
         liveStderr: capture(err),
         ...opts,
@@ -1546,8 +1559,10 @@ UPSTREAM_BODY_SENTINEL_MUST_NOT_BE_IN_PROMPT
         assert.equal(capture.manifestExists, true, `${capture.phase} manifest must exist at spawn`);
         assert.equal(capture.descriptor.modelSelection, 'applied');
         assert.equal(capture.descriptor.resolvedModel, expectedModelByPhase[capture.phase]);
-        assert.deepEqual(capture.descriptor.args.slice(-2), ['--model', expectedModelByPhase[capture.phase]]);
-        assert.deepEqual(capture.spawnArgs.slice(-2), ['--model', expectedModelByPhase[capture.phase]]);
+        for (const args of [capture.descriptor.args, capture.spawnArgs]) {
+          const flag = args.indexOf('--model');
+          assert.deepEqual(args.slice(flag, flag + 2), ['--model', expectedModelByPhase[capture.phase]]);
+        }
         assert.match(capture.statusAtSpawn, new RegExp(`MODEL_ROUTED .*phase=${capture.phase}`));
         assert.match(capture.prompt, new RegExp(`context/phase-${capture.phase}-attempt-1\\.json`));
         assert.match(capture.prompt, /authoritative input inventory/i);
@@ -2131,6 +2146,8 @@ if (process.argv[2] === '--version') {
           routed[index].includes(`model-selection=applied model=${expectedModelByPhase[phase]} `),
           routed[index],
         );
+        // OpenCode has no model list and no effort option to report.
+        assert.doesNotMatch(routed[index], / (?:model-source|effort|effort-source|effort-reason)=/);
       }
     } finally {
       rmSync(run.dir, { recursive: true, force: true });
@@ -2409,6 +2426,182 @@ if (process.argv[2] === '--version') {
       assert.equal(linesWith(status, ' — SPAWNED — ').length, 0, status);
     } finally {
       rmSync(run.dir, { recursive: true, force: true });
+    }
+  });
+
+  describe('launch settings', () => {
+    const codexList = readFileSync(join(here, 'fixtures', 'model-mappings', 'codex-debug-models.json'), 'utf8');
+    const helpText = 'Options:\n      --effort <LEVEL>\n';
+    const mechanicalPlan = '# Plan\n\n## Task 1\n\n- **Surface:** `scripts`\n- **Complexity:** `mechanical`\n- **Success criteria:** SC1\n';
+    const userSentence = (level) => `The user chose effort \`${level}\` for this whole run (\`--effort\`): pass it at every subagent launch, unless the specialist's own file sets one.`;
+    const routedLines = (run) => linesWith(statusOf(run), ' — MODEL_ROUTED — ');
+
+    // A probe that answers like a current Codex and records what was asked.
+    function codexProbe({ list = { status: 0, stdout: codexList }, help = helpText } = {}) {
+      const calls = [];
+      const probe = (command, args) => {
+        calls.push([command, ...args].join(' '));
+        return args[0] === 'debug' ? list : { status: 0, stdout: help };
+      };
+      return { calls, probe };
+    }
+
+    // The values that follow `flag` in each spawned descriptor.
+    const flagValues = (captures, flag) => captures.map(({ descriptor: { args } }) => (
+      args.includes(flag) ? args[args.indexOf(flag) + 1] : null
+    ));
+
+    async function withRun(contract, body) {
+      const run = makeRun(contract);
+      const capturePath = join(run.dir, '.apex', 'work', 'spawn-capture.jsonl');
+      const env = { FAKE_HARNESS_MODE: 'done', FAKE_HARNESS_CAPTURE: capturePath };
+      try {
+        await body(run, env, () => captureEntries(capturePath));
+      } finally {
+        rmSync(run.dir, { recursive: true, force: true });
+      }
+    }
+
+    const mechanicalCodex = { harness: 'codex', featureComplexity: 'mechanical' };
+
+    it('launches the newer Sol and Luna from one read of the Codex list, at the effort of each tier', () => (
+      withRun(mechanicalCodex, async (run, env, captures) => {
+        const { calls, probe } = codexProbe();
+        const { code, err } = await drive(run, { ...env, FAKE_HARNESS_PLAN_TEXT: mechanicalPlan }, { launchProbe: probe });
+        assert.equal(code, 0, err);
+        assert.deepEqual(calls, ['codex debug models', 'codex exec --help']);
+        assert.deepEqual(flagValues(captures(), '--model'), ['gpt-7-luna', 'gpt-7-luna', 'gpt-7-sol']);
+        assert.deepEqual(flagValues(captures(), '--effort'), ['high', 'high', 'medium']);
+        const routed = routedLines(run);
+        assert.equal(routed.length, 3, statusOf(run));
+        assert.match(routed[0], /model=gpt-7-luna evidence=\S+ model-source=codex-list effort=high effort-source=tier$/);
+        assert.match(routed[2], /model=gpt-7-sol evidence=\S+ model-source=codex-list effort=medium effort-source=tier$/);
+        for (const { prompt } of captures()) assert.doesNotMatch(prompt, /--effort/);
+      })
+    ));
+
+    it('reads the list from a codex executable on PATH with the real probe', () => (
+      withRun(mechanicalCodex, async (run, env, captures) => {
+        const bin = join(run.dir, '.apex', 'work', 'bin');
+        const asked = join(bin, 'asked');
+        mkdirSync(bin);
+        writeFileSync(join(bin, 'models.json'), codexList);
+        writeFileSync(join(bin, 'codex'), `#!/bin/sh
+echo "$1 $2" >> "${asked}"
+if [ "$1 $2" = "debug models" ]; then
+  cat "${join(bin, 'models.json')}"
+else
+  printf '      --effort <LEVEL>\\n'
+fi
+`);
+        chmodSync(join(bin, 'codex'), 0o755);
+        const { code, err } = await drive(run, {
+          ...env, FAKE_HARNESS_PLAN_TEXT: mechanicalPlan, PATH: `${bin}:${process.env.PATH}`,
+        }, { launchProbe: undefined });
+        assert.equal(code, 0, err);
+        assert.deepEqual(readFileSync(asked, 'utf8').trim().split('\n').sort(), ['debug models', 'exec --help']);
+        assert.deepEqual(flagValues(captures(), '--model'), ['gpt-7-luna', 'gpt-7-luna', 'gpt-7-sol']);
+        assert.deepEqual(flagValues(captures(), '--effort'), ['high', 'high', 'medium']);
+      })
+    ));
+
+    for (const [name, list, reason] of [
+      ['fails', { status: 1, stdout: '' }, 'codex debug models failed (exit 1)'],
+      ['is late', { status: null, stdout: '', signal: 'SIGKILL', error: new Error('probe timeout') }, 'codex debug models timed out'],
+      ['is not JSON', { status: 0, stdout: 'not json' }, 'the model list is unreadable'],
+    ]) {
+      it(`launches the table's model and records the reason when the list ${name}`, () => (
+        withRun({ harness: 'codex' }, async (run, env, captures) => {
+          // One phase shows it: the failed child ends the run.
+          const { code } = await drive(run, { ...env, FAKE_HARNESS_MODE: 'fail' }, { launchProbe: codexProbe({ list }).probe });
+          assert.equal(code, 1);
+          const table = bareModelMappingsForHarness('codex')['most-capable'];
+          assert.deepEqual(flagValues(captures(), '--model'), [table]);
+          assert.ok(routedLines(run)[0].includes(`model-source=table model-source-reason="${reason}" effort=high effort-source=tier`), statusOf(run));
+        })
+      ));
+    }
+
+    it('reads the list again on a resumed run, and not at all once every phase is accepted', () => (
+      withRun({ harness: 'codex' }, async (run, env, captures) => {
+        const listOf = (version) => ({ status: 0, stdout: JSON.stringify({ models: [
+          { slug: `gpt-${version}-sol`, priority: 1, visibility: 'list' },
+        ] }) });
+        const first = codexProbe({ list: listOf(7) });
+        assert.equal((await drive(run, { ...env, FAKE_HARNESS_MODE_IMPLEMENT: 'fail' }, { launchProbe: first.probe })).code, 1);
+        const second = codexProbe({ list: listOf(8) });
+        const resumed = await drive(run, env, { launchProbe: second.probe });
+        assert.equal(resumed.code, 0, resumed.err);
+        assert.equal(second.calls.length, 2);
+        assert.deepEqual(flagValues(captures(), '--model'), ['gpt-7-sol', 'gpt-7-sol', 'gpt-8-sol', 'gpt-8-sol']);
+        const third = codexProbe();
+        assert.equal((await drive(run, env, { launchProbe: third.probe })).code, 0);
+        assert.deepEqual(third.calls, []);
+      })
+    ));
+
+    it('launches Claude Code at the effort of each tier, without a probe', () => (
+      withRun({}, async (run, env, captures) => {
+        const { calls, probe } = codexProbe();
+        const { code, err } = await drive(run, env, { launchProbe: probe });
+        assert.equal(code, 0, err);
+        assert.deepEqual(calls, []);
+        assert.deepEqual(flagValues(captures(), '--effort'), ['high', 'medium', 'medium']);
+        const routed = routedLines(run);
+        assert.match(routed[0], /evidence=\S+ effort=high effort-source=tier$/);
+        assert.match(routed[1], /evidence=\S+ effort=medium effort-source=tier$/);
+        assert.doesNotMatch(statusOf(run), /model-source/);
+      })
+    ));
+
+    for (const harness of ['claude', 'codex']) {
+      it(`applies --effort to every phase and every prompt on ${harness}`, () => (
+        withRun({ harness }, async (run, env, captures) => {
+          const { code, err } = await drive(run, env, {
+            cliArgs: [run.specPath, '--effort', 'xhigh'], launchProbe: codexProbe().probe,
+          });
+          assert.equal(code, 0, err);
+          assert.deepEqual(flagValues(captures(), '--effort'), ['xhigh', 'xhigh', 'xhigh']);
+          for (const { prompt } of captures()) assert.ok(prompt.includes(userSentence('xhigh')), prompt);
+          const routed = routedLines(run);
+          assert.equal(routed.length, 3, statusOf(run));
+          for (const line of routed) assert.match(line, / effort=xhigh effort-source=option$/);
+        })
+      ));
+    }
+
+    it('completes on a Codex whose exec has no --effort, recording effort=none', () => (
+      withRun({ harness: 'codex' }, async (run, env, captures) => {
+        const { code, err } = await drive(run, env, {
+          effort: 'xhigh', launchProbe: codexProbe({ help: 'Options:\n      --model <MODEL>\n' }).probe,
+        });
+        assert.equal(code, 0, err);
+        assert.deepEqual(flagValues(captures(), '--effort'), [null, null, null]);
+        const routed = routedLines(run);
+        assert.equal(routed.length, 3, statusOf(run));
+        for (const line of routed) {
+          assert.match(line, / effort=none effort-reason="this codex exec has no --effort; it needs Codex 0\.180\.0 or later"$/);
+        }
+      })
+    ));
+
+    for (const [harness, level, reason] of [
+      ['claude', 'banana', '--effort must be one of low, medium, high, xhigh, max'],
+      ['opencode', 'high', '--effort is not supported for opencode'],
+    ]) {
+      it(`refuses --effort ${level} on ${harness} before writing anything`, () => (
+        withRun({ harness }, async (run) => {
+          const before = readdirSync(join(run.dir, '.apex', 'work'));
+          const { code, err } = await drive(run, {}, {
+            cliArgs: [run.specPath, '--effort', level],
+            commandFor: () => { throw new Error('must not dispatch'); },
+          });
+          assert.equal(code, 1);
+          assert.match(err, /autopilot: refusing to drive /);
+          assert.ok(err.includes(`: ${reason}`), err);
+          assert.deepEqual(readdirSync(join(run.dir, '.apex', 'work')), before);
+        })
+      ));
     }
   });
 
@@ -4571,6 +4764,12 @@ describe('autopilot main(argv)', () => {
       assert.match(err, /usage|argument|option/i);
     });
   }
+
+  it('names --effort in the usage line', async () => {
+    const { code, err } = await captured(['--effort']);
+    assert.equal(code, 1);
+    assert.match(err, /usage: node scripts\/autopilot\.mjs <spec-path> \[--effort <level>\] \[--resume-input <exact-path>\]\.\.\./);
+  });
 
   it('exits 1 when the spec path does not exist', async () => {
     const { code, err } = await captured(['/nonexistent/spec-does-not-exist.md']);

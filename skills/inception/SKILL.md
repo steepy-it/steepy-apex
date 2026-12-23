@@ -82,6 +82,20 @@ explicit degradation. Each prompt returns status/artifact/changed-paths/signals 
 | `research-prompt.md` | `standard` | `[UNIT_ID]`, `[INPUT_PATHS]`, `[OUTPUT_FILE]`, `[CORRELATION]`, `[QUESTION]` |
 | `bootstrap-part-prompt.md` | `most-capable` | `[UNIT_ID]`, `[INPUT_PATHS]`, `[OUTPUT_FILE]`, `[CORRELATION]`, `[PART]`, `[ALLOWED_PATHS]` |
 
+**Set the effort at every launch too.** This skill asks for it explicitly: pass the tier's effort as `effort` (the `Agent` tool in Claude Code) or `reasoning_effort` (`spawn_agent` in Codex). If the tool has no such parameter, launch without it.
+
+| Tier | Effort |
+|------|--------|
+| cheap | high |
+| standard | medium |
+| most-capable | high |
+
+The user's choice wins over this table. The first that applies decides:
+
+1. The user named an effort in the request: pass that one.
+2. The specialist's own file sets one (`effort`, or `model_reasoning_effort` in Codex): pass none, so the file's value stays.
+3. The phase prompt names an effort for the whole run (the runner's `--effort` option): pass that one.
+
 ## Harness capabilities and degradations
 
 Use what your harness really has, as declared in Step 1:

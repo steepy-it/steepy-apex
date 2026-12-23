@@ -28,7 +28,8 @@ a branch.
    Never dispatch in parallel.
 4. Every dispatch sets `model: most-capable` explicitly, translated to a concrete model at
    dispatch time; never omit `model:` and never write a concrete model id. A harness without
-   per-dispatch model choice runs on the session model; record that under Degradations.
+   per-dispatch model choice runs on the session model; record that under Degradations. Every
+   dispatch also sets the effort as below.
 5. If your harness has no task/subagent tool, run each researcher and verifier prompt inline as a
    dedicated pass, one area at a time, with the same inputs and output file; record it under
    Degradations and say so in the chat summary.
@@ -40,6 +41,20 @@ a branch.
    Step 7. Run state lives only in the conversation: if a compaction drops the run directory path,
    ask the user for it and never list or guess it. Step 6 says where to resume an unfinished audit;
    Step 7 says how to rebuild the rest.
+
+**Set the effort at every launch too.** This skill asks for it explicitly: pass the tier's effort as `effort` (the `Agent` tool in Claude Code) or `reasoning_effort` (`spawn_agent` in Codex). If the tool has no such parameter, launch without it.
+
+| Tier | Effort |
+|------|--------|
+| cheap | high |
+| standard | medium |
+| most-capable | high |
+
+The user's choice wins over this table. The first that applies decides:
+
+1. The user named an effort in the request: pass that one.
+2. The specialist's own file sets one (`effort`, or `model_reasoning_effort` in Codex): pass none, so the file's value stays.
+3. The phase prompt names an effort for the whole run (the runner's `--effort` option): pass that one.
 
 ## Procedure
 

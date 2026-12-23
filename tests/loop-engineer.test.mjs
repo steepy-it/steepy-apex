@@ -17,12 +17,15 @@ import {
   unlinkSync,
   writeFileSync,
   writeSync,
+  chmodSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import {
   LoopControllerError,
+  cliDependencies,
   createCliGitAdapter,
   main,
   parseGoalContract,
@@ -34,6 +37,8 @@ import {
 import { readWorkPath, writeWorkPath } from '../scripts/work-paths.mjs';
 import { parseWorkflowJsonl, reduceWorkflowJsonl } from '../scripts/workflow-state.mjs';
 import { headlessCommand } from '../adapters/headless.mjs';
+import { bareModelMappingsForHarness } from '../adapters/model-mappings.mjs';
+import { resolveRunnerLaunch } from '../scripts/runner-launch.mjs';
 
 const GOAL_PATH = '.apex/work/loops/2026-09-03-demo-loop/goal.md';
 const LEDGER_PATH = '.apex/work/loops/2026-09-03-demo-loop/ledger.md';
@@ -3820,11 +3825,17 @@ test('CLI refuses unsupported platforms before any lock, event, or evidence writ
     for (const platform of ['win32', 'aix']) {
       const out = [];
       const err = [];
+      const probed = [];
       const status = await main([
         '--repo-root', repo, '--goal', GOAL_PATH, '--harness', 'codex', '--commit-authorized',
         '--routing-index', ROUTING_PATH, '--standard', SCRIPT_STANDARD,
       ], {
         platform,
+        // Recorded as well as thrown: a failed probe is absorbed, never surfaced.
+        launchProbe: (command) => {
+          probed.push(command);
+          throw new Error('probed before the platform refusal');
+        },
         stdout: { write: (value) => out.push(String(value)) },
         stderr: { write: (value) => err.push(String(value)) },
       });
@@ -3832,9 +3843,240 @@ test('CLI refuses unsupported platforms before any lock, event, or evidence writ
       assert.match(err.join(''), /unsupported platform "(win32|aix)"/u);
       assert.doesNotMatch(err.join(''), /runner-unavailable/u);
       assert.equal(out.join(''), '');
+      assert.deepEqual(probed, [], platform);
       assert.deepEqual(snapshotTree(repo), before, platform);
     }
   } finally {
     rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+// The list names newer models than the openai table, so a test sees which one won.
+const CODEX_LIST = readFileSync(
+  new URL('./fixtures/model-mappings/codex-debug-models.json', import.meta.url), 'utf8',
+);
+
+// A probe that answers like Codex and records what was asked.
+function codexProbe({ list = { status: 0, stdout: CODEX_LIST }, help = '      --effort <LEVEL>\n' } = {}) {
+  const asked = [];
+  const probe = (command, args) => {
+    asked.push([command, ...args].join(' '));
+    return args[0] === 'debug' ? list : { status: 0, stdout: help };
+  };
+  return { asked, probe };
+}
+
+const flagValue = ({ args }, flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : null);
+
+// The descriptor the runner and the reviewer each get for a tier. The reviewer
+// has no raw path here, so it fails before it could spawn anything.
+async function launchDescriptors(launch, modelTier) {
+  const { runner, reviewer } = cliDependencies({ launch });
+  const review = await reviewer.run('Review.', { cwd: '.', harness: 'codex', modelTier });
+  assert.match(review.error.message, /raw-open failed/u);
+  return [runner.descriptor('codex', 'Implement.', { modelTier }), review.descriptor];
+}
+
+test('launch settings: every Codex descriptor takes the listed model and the effort of its tier', async () => {
+  const launch = await resolveRunnerLaunch('codex', { cwd: '.', probe: codexProbe().probe });
+  for (const [modelTier, effort] of [['standard', 'medium'], ['most-capable', 'high']]) {
+    for (const descriptor of await launchDescriptors(launch, modelTier)) {
+      assert.equal(flagValue(descriptor, '--model'), 'gpt-7-sol', modelTier);
+      assert.equal(flagValue(descriptor, '--effort'), effort, modelTier);
+      assert.equal(descriptor.effort, effort, modelTier);
+      assert.equal(descriptor.modelSource, 'codex-list', modelTier);
+      assert.equal(descriptor.modelSourceReason, null, modelTier);
+    }
+  }
+});
+
+test('launch settings: the effort option replaces both tiers and an older Codex gets none', async () => {
+  for (const [options, expected] of [
+    [{ effort: 'low', probe: codexProbe().probe }, 'low'],
+    [{ effort: 'low', probe: codexProbe({ help: 'Options:\n' }).probe }, null],
+  ]) {
+    const launch = await resolveRunnerLaunch('codex', { cwd: '.', ...options });
+    for (const modelTier of ['standard', 'most-capable']) {
+      for (const descriptor of await launchDescriptors(launch, modelTier)) {
+        assert.equal(flagValue(descriptor, '--effort'), expected, modelTier);
+        assert.equal(descriptor.effort, expected, modelTier);
+      }
+    }
+  }
+});
+
+test('launch settings: a fix round records its own tier effort on child and review events', async () => {
+  const repo = fixture();
+  try {
+    writeWorkPath(repo, GOAL_PATH, goalText({ budget: '2' }), { expect: 'goal', family: 'goal' });
+    const deps = executionDependencies({
+      repoRoot: repo,
+      verifierResults: [
+        { status: 1, stdout: 'red\n', stderr: '' },
+        { status: 0, stdout: 'green\n', stderr: '' },
+        { status: 0, stdout: 'green\n', stderr: '' },
+      ],
+      reviews: ['issues', 'approved'],
+    });
+    const launch = await resolveRunnerLaunch('codex', { cwd: repo, probe: codexProbe().probe });
+    const { runner } = cliDependencies({ launch });
+    deps.options.runner.descriptor = runner.descriptor;
+    const baseReview = deps.options.reviewer.run;
+    deps.options.reviewer.run = (prompt, context) => ({
+      ...baseReview(prompt, context),
+      descriptor: runner.descriptor('codex', prompt, { modelTier: context.modelTier }),
+    });
+
+    await runLoopController(GOAL_PATH, deps.options);
+    const events = parseWorkflowJsonl(readWorkPath(repo, EVENTS_PATH, { family: 'events' }));
+    for (const name of ['CHILD_COMPLETED', 'REVIEW_COMPLETED']) {
+      assert.deepEqual(
+        events.filter(({ event }) => event === name)
+          .map(({ effort, modelSource, modelSourceReason }) => [effort, modelSource, modelSourceReason]),
+        [['medium', 'codex-list', null], ['high', 'codex-list', null]],
+        name,
+      );
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+async function drive(args, io = {}) {
+  const out = [];
+  const err = [];
+  const status = await main(args, {
+    ...io,
+    stdout: { write: (value) => out.push(String(value)) },
+    stderr: { write: (value) => err.push(String(value)) },
+  });
+  return { status, out: out.join(''), err: err.join('') };
+}
+
+const runArgs = (repo, harness, ...rest) => [
+  '--repo-root', repo, '--goal', GOAL_PATH, '--harness', harness, '--commit-authorized',
+  '--routing-index', ROUTING_PATH, '--standard', SCRIPT_STANDARD, ...rest,
+];
+
+test('launch settings: the CLI refuses a wrong --effort before any probe', async () => {
+  const { asked, probe } = codexProbe();
+  const io = { launchProbe: probe };
+  const invalid = await drive(runArgs('.', 'codex', '--effort', 'ultra'), io);
+  assert.equal(invalid.status, 2);
+  assert.match(invalid.err, /^loop-engineer usage: --effort must be one of low, medium, high, xhigh, max\n$/u);
+  for (const args of [
+    runArgs('.', 'codex', '--effort', 'low', '--effort', 'high'),
+    ['--repo-root', '.', '--validate-terminal', '--goal', GOAL_PATH, '--ledger', LEDGER_PATH, '--effort', 'low'],
+  ]) {
+    const result = await drive(args, io);
+    assert.equal(result.status, 2, args.join(' '));
+    assert.match(result.err, /^loop-engineer usage: .*\[--effort <level>\]/u);
+  }
+  const opencode = await drive(runArgs('.', 'opencode', '--effort', 'low'), io);
+  assert.equal(opencode.status, 1);
+  assert.equal(opencode.err, 'loop-engineer: --effort is not supported for opencode\n');
+  const unsupported = await drive(runArgs('.', 'pi', '--effort', 'low'), io);
+  assert.equal(unsupported.status, 1);
+  assert.match(unsupported.err, /runner-unavailable/u);
+  assert.deepEqual(asked, []);
+});
+
+test('launch settings: a run says its models and effort on stderr before the controller starts', async () => {
+  // No goal file, so the controller stops right after the line.
+  const repo = fixture();
+  try {
+    const listed = 'loop-engineer: models cheap=gpt-7-luna (codex-list) standard=gpt-7-sol (codex-list) '
+      + 'most-capable=gpt-7-sol (codex-list); effort ';
+    const table = bareModelMappingsForHarness('codex');
+    const degraded = `loop-engineer: models cheap=${table.cheap} (table) standard=${table.standard} (table) `
+      + `most-capable=${table['most-capable']} (table); effort none; codex debug models failed (exit 1); `
+      + 'this codex exec has no --effort; it needs Codex 0.180.0 or later';
+    const older = codexProbe({ list: { status: 1, stdout: '' }, help: 'Options:\n' });
+    for (const [args, probe, line] of [
+      [runArgs(repo, 'codex'), codexProbe().probe, `${listed}by tier`],
+      [runArgs(repo, 'codex', '--effort', 'max'), codexProbe().probe, `${listed}max`],
+      [runArgs(repo, 'codex'), older.probe, degraded],
+      [runArgs(repo, 'claude'), codexProbe().probe, 'loop-engineer: effort by tier'],
+      [runArgs(repo, 'claude', '--effort', 'low'), codexProbe().probe, 'loop-engineer: effort low'],
+    ]) {
+      const result = await drive(args, { launchProbe: probe });
+      assert.equal(result.status, 1, line);
+      assert.equal(result.out, '', line);
+      const lines = result.err.split('\n');
+      assert.equal(lines[0], line);
+      assert.match(lines[1], /INVALID_GOAL_PATH/u);
+    }
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('launch settings: a full CLI run reviews with the listed Sol and reads the list once', () => {
+  const repo = fixture();
+  const fake = mkdtempSync(join(tmpdir(), 'steepy-loop-fake-codex-'));
+  try {
+    execFileSync('git', ['init', '-b', 'feature/loop'], { cwd: repo });
+    writeSingleRoute(repo);
+    writeFileSync(join(repo, '.gitignore'), '.apex/work/\n');
+    execFileSync('git', ['add', '.'], { cwd: repo });
+    execFileSync('git', [
+      '-c', 'user.name=Steepy', '-c', 'user.email=steepy@example.invalid',
+      'commit', '-m', 'baseline',
+    ], { cwd: repo });
+    writeWorkPath(repo, GOAL_PATH, goalText({ verifier: 'node --version' }), {
+      expect: 'goal', family: 'goal',
+    });
+    const asked = join(fake, 'asked');
+    const fakeScript = join(fake, 'codex.cjs');
+    writeFileSync(fakeScript, `const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args[0] === 'debug') {
+  fs.appendFileSync(${JSON.stringify(asked)}, args.join(' ') + '\\n');
+  process.stdout.write(${JSON.stringify(CODEX_LIST)});
+} else if (args.includes('--help')) {
+  fs.appendFileSync(${JSON.stringify(asked)}, args.join(' ') + '\\n');
+  console.log('      --effort <LEVEL>');
+} else {
+  fs.appendFileSync(${JSON.stringify(asked)}, args.slice(0, -1).join(' ') + '\\n');
+  const report = /Write the full review to (\\S+), then/.exec(args.at(-1))[1];
+  fs.writeFileSync(report, '## Loop Branch Review\\n**Status:** Approved\\n');
+  const text = ['status: DONE', 'artifact: ' + report, 'changed-paths: none', 'signals: approved'].join('\\n');
+  console.log(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text } }));
+  console.log(JSON.stringify({ type: 'turn.completed' }));
+}
+`);
+    // A shebang cannot quote its interpreter: a path with a space in it would
+    // fail to run and let PATH go on to a real codex.
+    writeFileSync(join(fake, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${fakeScript}" "$@"\n`);
+    chmodSync(join(fake, 'codex'), 0o755);
+    const home = join(fake, 'home');
+    mkdirSync(home);
+
+    const script = fileURLToPath(new URL('../scripts/loop-engineer.mjs', import.meta.url));
+    const run = spawnSync(process.execPath, [script, ...runArgs(repo, 'codex')], {
+      encoding: 'utf8',
+      env: { ...process.env, HOME: home, PATH: `${fake}:${process.env.PATH}` },
+      timeout: 60000,
+    });
+    assert.equal(run.status, 0, run.stderr);
+    // Besides the live view of the review, the result is all stdout carries.
+    const lines = run.stdout.trimEnd().split('\n');
+    assert.deepEqual(lines.filter((line) => !/^\[(stdout|stderr)\] /u.test(line)), [lines.at(-1)]);
+    assert.equal(JSON.parse(lines.at(-1)).status, 'GOAL_REACHED');
+    assert.match(run.stderr, /^loop-engineer: models .*standard=gpt-7-sol \(codex-list\).*; effort by tier$/mu);
+    const events = parseWorkflowJsonl(readWorkPath(repo, EVENTS_PATH, { family: 'events' }));
+    const [review] = events.filter(({ event }) => event === 'REVIEW_COMPLETED');
+    assert.equal(review.resolvedModel, 'gpt-7-sol');
+    assert.equal(review.modelSource, 'codex-list');
+    assert.equal(review.modelSourceReason, null);
+    assert.equal(review.effort, 'medium');
+    assert.deepEqual(readFileSync(asked, 'utf8').trim().split('\n').sort(), [
+      '--model gpt-7-sol exec --effort medium --dangerously-bypass-approvals-and-sandbox --color never --json',
+      'debug models',
+      'exec --help',
+    ]);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+    rmSync(fake, { recursive: true, force: true });
   }
 });

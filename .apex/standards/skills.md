@@ -136,7 +136,7 @@
 - Specs and plans live only under `.apex/work/` (gitignored local artifacts) — never register
   them in `_INDEX.md` or create a specs/plans sub-index.
 - Never omit `model:` when dispatching a subagent — an omitted model inherits the expensive
-  session model and defeats the tier policy.
+  session model and defeats the tier policy. A launch also sets the tier's effort, from the same table in every skill that dispatches, unless the user chose one.
 - Never hardcode a concrete model id in a reviewer prompt — map tier → a concrete model at
   dispatch time.
 - Repair mode stays non-destructive — create-only / append; never overwrite an existing hub file.

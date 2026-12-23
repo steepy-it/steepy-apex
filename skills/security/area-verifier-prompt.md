@@ -12,6 +12,7 @@ only: the verified file is its only write.
 ```
 Subagent (reviewer):
   model: most-capable  # one dispatch per area with candidates; a false positive costs trust
+  effort: high
   description: "Security verification of one area's candidates"
   prompt: |
     You are a fresh-eyes security verifier for a hub-governed (.apex/) project. A researcher listed

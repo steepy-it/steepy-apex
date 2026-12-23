@@ -15,6 +15,9 @@ Fresh mode omits `--resume` and `--ledger`. The resume invocation is exactly:
 node <engine-root>/scripts/loop-engineer.mjs --repo-root . --goal '<goal-path>' --harness '<active-harness>' --commit-authorized --routing-index '.apex/_INDEX.md' --standard '<exact-standard-path>' --resume --ledger '<loop-ledger-path>'
 ```
 
+When the user named an effort for the run, add `--effort <level>` (`low`, `medium`, `high`, `xhigh`
+or `max`; Claude Code and Codex only), and add it again on a resume.
+
 Repeat `--standard '<exact-standard-path>'` once per selected standard in the exact Step 1 order:
 one flag for a single-file route, or core first and matching modular leaves after it.
 

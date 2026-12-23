@@ -23,6 +23,7 @@ diff, report, or test transcript may appear in the response.
 ```
 Subagent (reviewer):
   model: standard  # reviewer floor tier; rise to most-capable if the task is high-risk or subtle
+  effort: medium  # high on most-capable
   description: "Review steepy task N"
   prompt: |
     You are a fresh-eyes task reviewer for a hub-governed (.apex/) project. Review ONE task's

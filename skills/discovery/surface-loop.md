@@ -14,8 +14,8 @@ For each surface selected in Step 1, run this loop:
    `skills/discovery/explore-surface-prompt.md`; otherwise perform the exploration inline in a
    dedicated pass over the same inputs, and state the inline degradation in the run's report (Step 4).
    When you dispatch, always set `model: standard`
-   explicitly (the explorer's floor tier), rising to `model: most-capable` for a large or subtle
-   surface. Pass it the surface name/path, the areas picked in Step 2.1, `[REPORT_FILE]`, the surface's
+   explicitly (the explorer's floor tier) with `effort: medium`, rising to `model: most-capable`
+   with `effort: high` for a large or subtle surface. Pass it the surface name/path, the areas picked in Step 2.1, `[REPORT_FILE]`, the surface's
    current standard docs as `[STANDARD_PATHS]` and the glossary as `[GLOSSARY_PATH]` — the single `standards/<surface>.md`, or for a modular surface the core
    plus every leaf its mini-routing table lists — and `glossary.md`. It reads the surface's code and nearby docs
    (README/`docs`/ADR), writes its full findings report — observed conventions, candidate

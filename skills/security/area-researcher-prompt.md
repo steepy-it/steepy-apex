@@ -12,6 +12,7 @@ candidates file is its only write.
 ```
 Subagent (explorer):
   model: most-capable  # one dispatch per area; security defects are the subtle kind
+  effort: high
   description: "Security research of area [AREA]"
   prompt: |
     You are a fresh-eyes security researcher for a hub-governed (.apex/) project. You audit exactly
