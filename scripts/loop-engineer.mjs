@@ -2300,7 +2300,9 @@ export async function runLoopController(goalPath, options = {}) {
       }
       const changedPaths = options.git.changedPaths(repoRoot)
         .map((path) => safeRepoPath(path, 'Git changed path'));
-      if (!samePathSet(changedPaths, envelope.changedPaths)) {
+      // An agent may omit the space after a comma. A path can also contain one, so try both readings.
+      if (!samePathSet(changedPaths, envelope.changedPaths)
+        && !samePathSet(changedPaths, envelope.changedPaths.flatMap((path) => path.split(',')))) {
         return reconciliationHalt('child changed-paths do not match the controller Git observation');
       }
       const attemptSnapshot = captureGitSnapshot(repoRoot, options.git);

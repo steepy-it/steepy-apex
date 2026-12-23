@@ -163,6 +163,7 @@ function executionDependencies({
   reviews = ['approved'],
   reviewStatuses = [],
   runnerStatuses = [],
+  pathSeparator = ', ',
 } = {}) {
   const routing = writeSingleRoute(repoRoot);
   const calls = [];
@@ -204,7 +205,7 @@ function executionDependencies({
         const output = [
           `status: ${status}`,
           `artifact: ${context.reportPath}`,
-          `changed-paths: ${paths.length === 0 ? 'none' : paths.join(', ')}`,
+          `changed-paths: ${paths.length === 0 ? 'none' : paths.join(pathSeparator)}`,
           'signals: none',
         ].join('\n');
         return { status: 0, output: `${output}\n`, raw: `{"attempt":${context.attempt}}\n`, readable: `${output}\n` };
@@ -2256,6 +2257,42 @@ test('reviewer envelope accepts only the exact DONE status promised by its promp
       await assert.rejects(() => runLoopController(GOAL_PATH, deps.options), /status.*allowed/iu, status);
       const events = parseWorkflowJsonl(readWorkPath(repo, EVENTS_PATH, { family: 'events' }));
       assert.equal(events.some(({ event }) => event === 'REVIEW_COMPLETED'), false, status);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }
+});
+
+test('changed paths may be separated by a comma with or without a space, and must still match Git', async () => {
+  const two = ['scripts/first.mjs', 'scripts/second.mjs'];
+  for (const [pathSeparator, paths, observed, reached] of [
+    [', ', two, two, true],
+    [',', two, two, true],
+    [', ', ['scripts/a,b.mjs'], ['scripts/a,b.mjs'], true],
+    [',', two, ['scripts/first.mjs'], false],
+    [',', ['scripts/first.mjs'], two, false],
+    [' ', two, two, false],
+  ]) {
+    const label = `${paths.join(pathSeparator)} against ${observed.join(' + ')}`;
+    const repo = fixture();
+    try {
+      writeWorkPath(repo, GOAL_PATH, goalText(), { expect: 'goal', family: 'goal' });
+      const deps = executionDependencies({
+        repoRoot: repo,
+        verifierResults: [
+          { status: 1, stdout: 'red\n', stderr: '' }, { status: 0, stdout: 'green\n', stderr: '' },
+          { status: 0, stdout: 'green\n', stderr: '' },
+        ],
+        changedPaths: [paths],
+        pathSeparator,
+      });
+      const changed = deps.options.git.changedPaths;
+      deps.options.git.changedPaths = (...args) => (changed(...args).length === 0 ? [] : [...observed]);
+      const result = await runLoopController(GOAL_PATH, deps.options);
+      assert.equal(result.status === 'HALTED', !reached, label);
+      const events = parseWorkflowJsonl(readWorkPath(repo, EVENTS_PATH, { family: 'events' }));
+      if (reached) assert.deepEqual(events.find(({ event }) => event === 'CHILD_COMPLETED').changedPaths, observed, label);
+      else assert.match(events.at(-1).reason, /do not match the controller Git observation/, label);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
