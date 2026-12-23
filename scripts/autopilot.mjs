@@ -70,6 +70,7 @@ import {
   writeContextManifest,
 } from './autopilot-context.mjs';
 import { assertSafeLine, assertSafeRelPath } from './sanitize.mjs';
+import { boundedProbe } from './runner-launch.mjs';
 import { assertTimingMs, convergeProcessGroup, processGroupsSupported } from './process-group.mjs';
 import {
   classifyWorkflowStart,
@@ -741,61 +742,7 @@ const PROVIDER_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 const PROVIDER_VERSION_TIMEOUT_MS = 250;
 const PROVIDER_VERSION_MAX_BUFFER = 4096;
 
-function boundedVersionProbe(command, args, { cwd, timeoutMs, maxBuffer }) {
-  return new Promise((resolve) => {
-    let child;
-    let stdout = '';
-    let stdoutBytes = 0;
-    let settled = false;
-    let timer;
-    const settle = (result) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(result);
-    };
-    const killProbeGroup = () => {
-      if (!child) return;
-      if (process.platform !== 'win32' && Number.isSafeInteger(child.pid) && child.pid > 0) {
-        try {
-          process.kill(-child.pid, 'SIGKILL');
-          return;
-        } catch {
-          // Fall through to the direct-child boundary if group signalling races exit.
-        }
-      }
-      try { child.kill('SIGKILL'); } catch { /* a concurrent exit is already bounded */ }
-    };
-    try {
-      child = spawn(command, args, {
-        cwd,
-        detached: process.platform !== 'win32',
-        stdio: ['ignore', 'pipe', 'ignore'],
-        windowsHide: true,
-      });
-    } catch (error) {
-      settle({ status: null, stdout, error });
-      return;
-    }
-    child.stdout.on('data', (chunk) => {
-      stdoutBytes += Buffer.byteLength(chunk);
-      if (stdoutBytes > maxBuffer) {
-        killProbeGroup();
-        settle({ status: null, stdout, error: new Error('provider version output overflow') });
-        return;
-      }
-      stdout += String(chunk);
-    });
-    child.once('error', (error) => settle({ status: null, stdout, error }));
-    child.once('close', (status, signal) => settle({ status, stdout, signal }));
-    timer = setTimeout(() => {
-      killProbeGroup();
-      settle({ status: null, stdout, signal: 'SIGKILL', error: new Error('provider version probe timeout') });
-    }, timeoutMs);
-  });
-}
-
-export async function detectProviderRuntimeVersion(harness, command, cwd, run = boundedVersionProbe) {
+export async function detectProviderRuntimeVersion(harness, command, cwd, run = boundedProbe) {
   if (harness !== 'opencode') return null;
   try {
     const result = await run(command.cmd, ['--version'], {
