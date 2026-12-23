@@ -126,7 +126,7 @@ returns to or accumulates in the parent, and no prior task's body is copied into
    accepted; any other still triggers the question. Never install a tool yourself unless the user
    explicitly asks. Autopilot asks nothing.
 4. **Security review.** Dispatch a fresh reviewer subagent using `security-review-prompt.md` at
-   `most-capable`. In autopilot (`drive: autopilot`), create and validate
+   `most-capable` with `effort: high`. In autopilot (`drive: autopilot`), create and validate
    `context/security-review-<iteration>.json` per `autopilot-protocol.md`. In manual drive, pass the
    diff, the scan and `.apex/security.md` (when present) directly and record the no-manifest
    degradation. If your harness has no task tool, perform this review yourself in a fresh dedicated

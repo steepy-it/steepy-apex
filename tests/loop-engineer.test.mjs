@@ -3825,11 +3825,17 @@ test('CLI refuses unsupported platforms before any lock, event, or evidence writ
     for (const platform of ['win32', 'aix']) {
       const out = [];
       const err = [];
+      const probed = [];
       const status = await main([
         '--repo-root', repo, '--goal', GOAL_PATH, '--harness', 'codex', '--commit-authorized',
         '--routing-index', ROUTING_PATH, '--standard', SCRIPT_STANDARD,
       ], {
         platform,
+        // Recorded as well as thrown: a failed probe is absorbed, never surfaced.
+        launchProbe: (command) => {
+          probed.push(command);
+          throw new Error('probed before the platform refusal');
+        },
         stdout: { write: (value) => out.push(String(value)) },
         stderr: { write: (value) => err.push(String(value)) },
       });
@@ -3837,6 +3843,7 @@ test('CLI refuses unsupported platforms before any lock, event, or evidence writ
       assert.match(err.join(''), /unsupported platform "(win32|aix)"/u);
       assert.doesNotMatch(err.join(''), /runner-unavailable/u);
       assert.equal(out.join(''), '');
+      assert.deepEqual(probed, [], platform);
       assert.deepEqual(snapshotTree(repo), before, platform);
     }
   } finally {
@@ -4020,8 +4027,8 @@ test('launch settings: a full CLI run reviews with the listed Sol and reads the 
       expect: 'goal', family: 'goal',
     });
     const asked = join(fake, 'asked');
-    writeFileSync(join(fake, 'codex'), `#!${process.execPath}
-const fs = require('node:fs');
+    const fakeScript = join(fake, 'codex.cjs');
+    writeFileSync(fakeScript, `const fs = require('node:fs');
 const args = process.argv.slice(2);
 if (args[0] === 'debug') {
   fs.appendFileSync(${JSON.stringify(asked)}, args.join(' ') + '\\n');
@@ -4038,16 +4045,24 @@ if (args[0] === 'debug') {
   console.log(JSON.stringify({ type: 'turn.completed' }));
 }
 `);
+    // A shebang cannot quote its interpreter: a path with a space in it would
+    // fail to run and let PATH go on to a real codex.
+    writeFileSync(join(fake, 'codex'), `#!/bin/sh\nexec "${process.execPath}" "${fakeScript}" "$@"\n`);
     chmodSync(join(fake, 'codex'), 0o755);
+    const home = join(fake, 'home');
+    mkdirSync(home);
 
     const script = fileURLToPath(new URL('../scripts/loop-engineer.mjs', import.meta.url));
     const run = spawnSync(process.execPath, [script, ...runArgs(repo, 'codex')], {
       encoding: 'utf8',
-      env: { ...process.env, PATH: `${fake}:${process.env.PATH}` },
+      env: { ...process.env, HOME: home, PATH: `${fake}:${process.env.PATH}` },
       timeout: 60000,
     });
     assert.equal(run.status, 0, run.stderr);
-    assert.equal(JSON.parse(run.stdout.trim().split('\n').at(-1)).status, 'GOAL_REACHED');
+    // Besides the live view of the review, the result is all stdout carries.
+    const lines = run.stdout.trimEnd().split('\n');
+    assert.deepEqual(lines.filter((line) => !/^\[(stdout|stderr)\] /u.test(line)), [lines.at(-1)]);
+    assert.equal(JSON.parse(lines.at(-1)).status, 'GOAL_REACHED');
     assert.match(run.stderr, /^loop-engineer: models .*standard=gpt-7-sol \(codex-list\).*; effort by tier$/mu);
     const events = parseWorkflowJsonl(readWorkPath(repo, EVENTS_PATH, { family: 'events' }));
     const [review] = events.filter(({ event }) => event === 'REVIEW_COMPLETED');

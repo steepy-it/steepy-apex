@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -21,7 +22,31 @@ const nodeProbe = (dir, script, limits = {}) => boundedProbe(
   process.execPath, ['-e', script], { cwd: dir, timeoutMs: 20000, maxBuffer: 4096, ...limits },
 );
 
+// Uses up its own file descriptors, then probes: spawn cannot open the pipe.
+const STARVED_PROBE = `
+  import { openSync, writeSync } from 'node:fs';
+  const { boundedProbe } = await import(process.argv[1]);
+  try { for (;;) openSync('/dev/null', 'r'); } catch (error) {
+    if (error.code !== 'EMFILE') throw error;
+  }
+  const result = await boundedProbe(process.execPath, ['-e', ''], { cwd: '.', timeoutMs: 5000, maxBuffer: 64 });
+  // process.stdout would need a descriptor of its own to be created.
+  writeSync(1, JSON.stringify({ status: result.status, code: result.error?.code }));
+`;
+
 describe('boundedProbe', () => {
+  // A child process carries the low limit, so this one is never starved.
+  it('settles as not started when no file descriptor is left for the spawn', {
+    skip: process.platform === 'win32',
+  }, () => inTempDir((dir) => {
+    const run = spawnSync('/bin/sh', [
+      '-c', 'ulimit -n 128 && exec "$0" "$@"', process.execPath, '--input-type=module', '-e', STARVED_PROBE,
+      new URL('../scripts/runner-launch.mjs', import.meta.url).href,
+    ], { cwd: dir, encoding: 'utf8', timeout: 20000 });
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(JSON.parse(run.stdout), { status: null, code: 'EMFILE' });
+  }));
+
   it('returns the exit status and output of the command', () => inTempDir(async (dir) => {
     const result = await nodeProbe(dir, "process.stdout.write('ok')");
     assert.equal(result.status, 0);

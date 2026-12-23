@@ -593,7 +593,7 @@ describe('autopilot conductor loop', () => {
     });
 
     it('adds the user effort to both prompt forms, and nothing without it', () => {
-      const sentence = 'The user chose effort `low` for this whole run (`--effort`): pass it at every subagent launch.';
+      const sentence = 'The user chose effort `low` for this whole run (`--effort`): pass it at every subagent launch, unless the specialist\'s own file sets one.';
       const identity = { runId: '12345678-1234-4234-8234-123456789abc', attempt: 1 };
       for (const correlation of [identity, { ...identity, manifestPath: '.apex/work/tasks/topic/context/phase-plan-attempt-1.json' }]) {
         const without = autopilot.phasePrompt('plan', '/repo/spec.md', correlation);
@@ -2146,6 +2146,8 @@ if (process.argv[2] === '--version') {
           routed[index].includes(`model-selection=applied model=${expectedModelByPhase[phase]} `),
           routed[index],
         );
+        // OpenCode has no model list and no effort option to report.
+        assert.doesNotMatch(routed[index], / (?:model-source|effort|effort-source|effort-reason)=/);
       }
     } finally {
       rmSync(run.dir, { recursive: true, force: true });
@@ -2431,7 +2433,7 @@ if (process.argv[2] === '--version') {
     const codexList = readFileSync(join(here, 'fixtures', 'model-mappings', 'codex-debug-models.json'), 'utf8');
     const helpText = 'Options:\n      --effort <LEVEL>\n';
     const mechanicalPlan = '# Plan\n\n## Task 1\n\n- **Surface:** `scripts`\n- **Complexity:** `mechanical`\n- **Success criteria:** SC1\n';
-    const userSentence = (level) => `The user chose effort \`${level}\` for this whole run (\`--effort\`): pass it at every subagent launch.`;
+    const userSentence = (level) => `The user chose effort \`${level}\` for this whole run (\`--effort\`): pass it at every subagent launch, unless the specialist's own file sets one.`;
     const routedLines = (run) => linesWith(statusOf(run), ' — MODEL_ROUTED — ');
 
     // A probe that answers like a current Codex and records what was asked.

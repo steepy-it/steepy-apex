@@ -420,7 +420,7 @@ export function phasePrompt(phase, specPath, correlation = {}) {
   // The user's --effort covers the whole run, so the child must pass it on.
   const userEffort = correlation.effort === undefined
     ? []
-    : [`The user chose effort \`${correlation.effort}\` for this whole run (\`--effort\`): pass it at every subagent launch.`];
+    : [`The user chose effort \`${correlation.effort}\` for this whole run (\`--effort\`): pass it at every subagent launch, unless the specialist's own file sets one.`];
   if (correlation.manifestPath !== undefined) {
     return [
       ...manifestReference,

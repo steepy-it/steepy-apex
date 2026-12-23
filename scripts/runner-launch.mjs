@@ -40,6 +40,10 @@ export function boundedProbe(command, args, { cwd, timeoutMs, maxBuffer }) {
       settle({ status: null, stdout, error });
       return;
     }
+    // Listen first: with no file descriptor left, the child has no pipe at all
+    // and only this event reports it.
+    child.once('error', (error) => settle({ status: null, stdout, error }));
+    if (!child.stdout) return;
     // Decode across chunks, so a split character stays whole.
     child.stdout.setEncoding('utf8');
     child.stdout.on('data', (chunk) => {
@@ -51,7 +55,6 @@ export function boundedProbe(command, args, { cwd, timeoutMs, maxBuffer }) {
       }
       stdout += chunk;
     });
-    child.once('error', (error) => settle({ status: null, stdout, error }));
     child.once('close', (status, signal) => settle({ status, stdout, signal }));
     timer = setTimeout(() => {
       killProbeGroup();

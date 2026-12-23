@@ -69,7 +69,8 @@ subagent launch your choice wins over the table, and the first of these that app
 
 `--effort <level>` takes `low`, `medium`, `high`, `xhigh` or `max`, on both
 `autopilot.mjs` and `loop-engineer.mjs`, and sets the effort of every child that runner
-starts. It works for Claude Code and Codex only: a runner refuses it for OpenCode. It holds for one runner invocation, so pass it again when you resume a run.
+starts. It works for Claude Code and Codex only: a runner refuses it for OpenCode. It holds for
+one runner invocation, so pass it again when you resume a run.
 
 ### Providers and harnesses
 
