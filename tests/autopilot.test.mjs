@@ -1546,8 +1546,10 @@ UPSTREAM_BODY_SENTINEL_MUST_NOT_BE_IN_PROMPT
         assert.equal(capture.manifestExists, true, `${capture.phase} manifest must exist at spawn`);
         assert.equal(capture.descriptor.modelSelection, 'applied');
         assert.equal(capture.descriptor.resolvedModel, expectedModelByPhase[capture.phase]);
-        assert.deepEqual(capture.descriptor.args.slice(-2), ['--model', expectedModelByPhase[capture.phase]]);
-        assert.deepEqual(capture.spawnArgs.slice(-2), ['--model', expectedModelByPhase[capture.phase]]);
+        for (const args of [capture.descriptor.args, capture.spawnArgs]) {
+          const flag = args.indexOf('--model');
+          assert.deepEqual(args.slice(flag, flag + 2), ['--model', expectedModelByPhase[capture.phase]]);
+        }
         assert.match(capture.statusAtSpawn, new RegExp(`MODEL_ROUTED .*phase=${capture.phase}`));
         assert.match(capture.prompt, new RegExp(`context/phase-${capture.phase}-attempt-1\\.json`));
         assert.match(capture.prompt, /authoritative input inventory/i);

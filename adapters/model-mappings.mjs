@@ -63,6 +63,8 @@ export const PROVIDER_MODEL_MAPPINGS = Object.freeze({
   // above Fable 5.2, so it is reached only by a ledgered override, and the
   // Codex docs say the flagship can vary by plan. The source is the models
   // overview: the latest-model guide names only the flagship, no cheap model.
+  // This row is the OpenCode mapping and the fallback of the Codex runners,
+  // which read Codex's own model list first (selectCodexTierModels).
   openai: tierRows(
     CODEX_MODEL_MAPPING_SOURCE,
     'openai/gpt-6-luna', 'openai/gpt-6.2-sol', 'openai/gpt-6.2-sol',
@@ -109,6 +111,57 @@ const BARE_MAPPINGS_BY_HARNESS = Object.freeze({
   claude: tierModels(ANTHROPIC_ALIAS_ROWS),
   codex: bareTiers('openai'),
 });
+
+// How much a model thinks on a launch: the levels a user may choose, and the
+// level each tier gets otherwise.
+export const EFFORT_LEVELS = Object.freeze(['low', 'medium', 'high', 'xhigh', 'max']);
+export const EFFORT_BY_TIER = Object.freeze({
+  cheap: 'high',
+  standard: 'medium',
+  'most-capable': 'high',
+});
+
+const CODEX_FAMILY_BY_TIER = Object.freeze({ cheap: 'luna', standard: 'sol', 'most-capable': 'sol' });
+
+function codexListEntries(catalogText) {
+  try {
+    const list = JSON.parse(catalogText)?.models;
+    return Array.isArray(list) ? list : null;
+  } catch {
+    return null;
+  }
+}
+
+// The visible `gpt-<version>-<family>` model with the lowest priority number;
+// the first one in the list wins a tie.
+function pickCodexModel(entries, family) {
+  const slug = new RegExp(`^gpt-\\d+(?:\\.\\d+)*-${family}$`);
+  let best;
+  for (const entry of entries) {
+    if (entry?.visibility !== 'list' || !Number.isFinite(entry.priority)) continue;
+    if (typeof entry.slug !== 'string' || !slug.test(entry.slug)) continue;
+    if (best === undefined || entry.priority < best.priority) best = entry;
+  }
+  return best?.slug;
+}
+
+// Picks the Codex model of each tier from the text `codex debug models` prints.
+// `failure` says why there is no text. Whatever cannot be picked from the list
+// comes from the openai table row, with the reason.
+export function selectCodexTierModels(catalogText, failure = null) {
+  const entries = failure === null ? codexListEntries(catalogText) : null;
+  const unusable = failure ?? (entries === null ? 'the model list is unreadable' : null);
+  const models = {};
+  const sources = {};
+  for (const [tier, family] of Object.entries(CODEX_FAMILY_BY_TIER)) {
+    const picked = unusable === null ? pickCodexModel(entries, family) : undefined;
+    models[tier] = picked ?? BARE_MAPPINGS_BY_HARNESS.codex[tier];
+    sources[tier] = Object.freeze(picked === undefined
+      ? { source: 'table', reason: unusable ?? `the list has no visible gpt-<version>-${family} model` }
+      : { source: 'codex-list', reason: null });
+  }
+  return Object.freeze({ models: Object.freeze(models), sources: Object.freeze(sources) });
+}
 
 export function resolveProviderFromModel(model) {
   if (typeof model !== 'string') return undefined;

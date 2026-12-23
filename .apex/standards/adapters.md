@@ -127,9 +127,12 @@ Adapters declare configured host wiring, not a timeless host-runtime guarantee. 
   the `steepy-<tier>` trio is the per-dispatch tier choice. When the effective task tier
   differs from a registered agent's tier, dispatch degrades to the matching
   `steepy-<tier>` agent with the specialist prompt inlined, declared in the ledger.
-- Mapping freshness is verified by script (`scripts/verify-model-mappings.mjs`), which
-  proposes a patch on drift; the tables are updated only by a human-ratified patch, never
-  silently at runtime.
+- Codex tier ids come from Codex's own model list when a runner starts, and the `openai`
+  table row is the fallback. The other provider tables change only by a human-ratified patch,
+  never silently at runtime. `scripts/verify-model-mappings.mjs` still checks every row and
+  proposes a patch on drift.
+- The effort of a tier is one table in `adapters/model-mappings.mjs`, applied by the headless
+  descriptor for Claude Code and Codex.
 
 ## Anti-patterns
 - No build step — adapters ship as-authored.

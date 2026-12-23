@@ -1,7 +1,7 @@
 // Maps a harness ID to its fresh headless one-shot session descriptor; null =
 // harness has no headless mode, so autopilot must not be offered silently.
 
-import { bareModelMappingsForHarness } from './model-mappings.mjs';
+import { bareModelMappingsForHarness, EFFORT_BY_TIER, EFFORT_LEVELS } from './model-mappings.mjs';
 
 export { CODEX_MODEL_MAPPING_SOURCE } from './model-mappings.mjs';
 
@@ -69,6 +69,16 @@ function modelTierFor(descriptorInput) {
   return modelTier;
 }
 
+// The level to run at: the caller's choice, else the tier's; null = pass none.
+function effortFor(descriptorInput) {
+  const effort = descriptorInput?.effort;
+  if (effort === undefined) return EFFORT_BY_TIER[modelTierFor(descriptorInput)] ?? null;
+  if (effort !== null && !EFFORT_LEVELS.includes(effort)) {
+    throw new TypeError(`effort must be null or one of ${EFFORT_LEVELS.join(', ')}`);
+  }
+  return effort;
+}
+
 function validatedModelMappings(descriptorInput) {
   const modelMappings = descriptorInput?.modelMappings;
   if (modelMappings === undefined) return undefined;
@@ -100,7 +110,11 @@ function modelResolutionFor(harness, descriptorInput) {
   const modelMappings = validatedModelMappings(descriptorInput);
   if (requestedModelTier === undefined) return {};
 
-  const resolvedModel = (harness === 'opencode' ? modelMappings : bareModelMappingsForHarness(harness))?.[requestedModelTier];
+  // Claude Code resolves its own aliases, so injected mappings never apply to it.
+  const table = bareModelMappingsForHarness(harness);
+  let resolvedModel = table?.[requestedModelTier];
+  if (harness === 'opencode') resolvedModel = modelMappings?.[requestedModelTier];
+  if (harness === 'codex') resolvedModel = modelMappings?.[requestedModelTier] ?? resolvedModel;
   if (resolvedModel === undefined) {
     return {
       requestedModelTier,
@@ -138,6 +152,12 @@ export function headlessCommand(harness, prompt, descriptorInput) {
 
   const displayName = displayNameFor(harness, descriptorInput);
   const modelResolution = modelResolutionFor(harness, descriptorInput);
+  const effort = effortFor(descriptorInput);
+  const effortArgs = effort === null ? [] : ['--effort', effort];
+  // OpenCode takes no effort; without a tier or a level there is none to report.
+  const launch = modelResolution.requestedModelTier === undefined && effort === null
+    ? modelResolution
+    : { ...modelResolution, effort };
   switch (harness) {
     case 'claude': {
       const args = [
@@ -150,14 +170,16 @@ export function headlessCommand(harness, prompt, descriptorInput) {
         '--name', displayName,
       ];
       if (modelResolution.modelSelection === 'applied') args.push('--model', modelResolution.resolvedModel);
-      return descriptor('claude', 'claude', args, 'stream-json', displayName, modelResolution);
+      args.push(...effortArgs);
+      return descriptor('claude', 'claude', args, 'stream-json', displayName, launch);
     }
     case 'codex': {
       const args = [];
       if (modelResolution.modelSelection === 'applied') args.push('--model', modelResolution.resolvedModel);
-      args.push('exec', '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json');
+      // --effort is an option of `codex exec`, so it follows the subcommand.
+      args.push('exec', ...effortArgs, '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json');
       args.push(prompt);
-      return descriptor('codex', 'codex', args, 'jsonl', displayName, modelResolution);
+      return descriptor('codex', 'codex', args, 'jsonl', displayName, launch);
     }
     case 'opencode': {
       // Deliberate default degradation: OpenCode has no built-in mapping until a

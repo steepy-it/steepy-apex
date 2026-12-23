@@ -293,8 +293,12 @@
   (specialist-prompt degradation).
 - **Provider-keyed model mappings** — the shared provider → tier → concrete-model table
   (`adapters/model-mappings.mjs`), every row carrying per-row provenance (`source` +
-  `verifiedAt`); freshness is verified by script (`scripts/verify-model-mappings.mjs`)
-  and updates land only as human-ratified patches, never silently at runtime.
+  `verifiedAt`). Codex tier ids come from Codex's own model list when a runner starts, and
+  the `openai` row is the fallback; the other tables change only by a human-ratified patch,
+  never silently at runtime. `scripts/verify-model-mappings.mjs` checks every row and
+  proposes a patch on drift.
+- **Effort** — how much a model thinks on a launch; set by the tier (`cheap` high,
+  `standard` medium, `most-capable` high) unless the user chose one.
 - **Security review** — the gear-3 reviewer that checks the code the branch writes for
   vulnerabilities and the CVEs of added or updated dependencies; it reads the branch diff and the
   dependency scan, and its report feeds the review phase.
