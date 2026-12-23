@@ -22,6 +22,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertSafeRelPath, assertSafeTestCommand, bindProjectMount } from './sanitize.mjs';
 import { renderTemplate } from './template.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
 const DEFAULT_TEMPLATES_DIR = join(MODULE_DIR, '..', 'templates');
@@ -2180,6 +2181,6 @@ export function planSpecialistScaffold({ hubRoot, surface, templatesDir = DEFAUL
   return deepFreeze({ schemaVersion: 1, operations, conflicts });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = main();
 }

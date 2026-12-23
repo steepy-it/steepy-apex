@@ -8,9 +8,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseVersion } from './version-policy.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 export const EVIDENCE_JSON_PATH = 'docs/native-test-evidence.json';
 export const EVIDENCE_ARTIFACT_PATH = 'docs/native-test-evidence.md';
@@ -487,6 +487,4 @@ export function main(argv = process.argv.slice(2), cwd = process.cwd()) {
   }
 }
 
-const isEntry = process.argv[1]
-  && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
-if (isEntry) process.exitCode = main();
+if (isDirectRun(import.meta.url)) process.exitCode = main();

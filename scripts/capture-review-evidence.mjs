@@ -6,7 +6,6 @@ import {
   fsyncSync,
   writeSync,
 } from 'node:fs';
-import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertTimingMs, convergeProcessGroup, processGroupsSupported } from './process-group.mjs';
@@ -17,6 +16,7 @@ import {
   writeWorkPath,
 } from './work-paths.mjs';
 import { writeAllSync } from './write-all.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 export const RECEIPT_EXCERPT_BYTES = 1_024;
 
@@ -446,6 +446,6 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = await main();
 }

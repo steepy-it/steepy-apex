@@ -131,6 +131,15 @@ function envelope(context, source, details, line) {
   };
 }
 
+// The tools whose calls Claude Code refused, as its result event lists them.
+// Names only: a refused call's input can carry project content.
+function claudeDeniedTools(source) {
+  if (!Array.isArray(source.permission_denials)) return [];
+  return source.permission_denials
+    .map((denial) => (object(denial) ? denial.tool_name : null))
+    .filter((name) => typeof name === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(name));
+}
+
 function claude(source, context) {
   const sessionId = source.session_id ?? null;
   if (source.type === 'system' && source.subtype === 'init') {
@@ -209,8 +218,12 @@ function claude(source, context) {
     const tool = source.message.content.find((part) => object(part) && part.type === 'tool_result');
     if (tool) return { event: 'tool.completed', sessionId, actor: 'tool', message: source.message, metadata: { toolId: tool.tool_use_id ?? null } };
   }
-  if (source.type === 'result' && source.subtype === 'success') return { event: 'completed', sessionId, summary: source.result ?? null, usageProvider: 'claude' };
-  if (source.type === 'result' && ['error', 'failure'].includes(source.subtype)) return { event: 'failed', sessionId, summary: source.error ?? source.result ?? null };
+  if (source.type === 'result') {
+    const deniedTools = claudeDeniedTools(source);
+    const metadata = deniedTools.length === 0 ? {} : { metadata: { deniedTools } };
+    if (source.subtype === 'success') return { event: 'completed', sessionId, summary: source.result ?? null, usageProvider: 'claude', ...metadata };
+    if (['error', 'failure'].includes(source.subtype)) return { event: 'failed', sessionId, summary: source.error ?? source.result ?? null, ...metadata };
+  }
   return null;
 }
 

@@ -1,6 +1,5 @@
 #!/usr/bin/env node
 import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertSafeHubRoot } from './sanitize.mjs';
 import {
@@ -9,6 +8,7 @@ import {
   previewProjectScaffold,
   validateProjectScaffoldPlan,
 } from './project-scaffold.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const SURFACE_ARG = /^-?\s*([a-z0-9][a-z0-9-]*)\s*\(([^()\r\n]+)\)\s*$/u;
 const COMMAND_ARG = /^-\s*[^:`\r\n]+:\s*`([^`\r\n]+)`\s*$/u;
@@ -88,6 +88,6 @@ export function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exit(main());
 }

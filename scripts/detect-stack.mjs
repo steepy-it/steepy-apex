@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { TextDecoder } from 'node:util';
+import { isDirectRun } from './direct-run.mjs';
 
 function readJson(p) {
   try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; }
@@ -311,4 +311,4 @@ function main() {
   console.log(JSON.stringify(detectStack(root), null, 2));
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
+if (isDirectRun(import.meta.url)) main();

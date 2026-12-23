@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import { closeSync, fsyncSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { openWorkPathFd, readWorkPath, parseWorkPath, writeWorkPath } from './work-paths.mjs';
 import { decodeReviewerResponse } from '../adapters/reviewer-response.mjs';
@@ -11,6 +10,7 @@ import { writeAllSync } from './write-all.mjs';
 import { inspectTaskResult, verifyTaskResults } from './task-results.mjs';
 import { observeSource } from './source-observation.mjs';
 import { dependencyFilesDigest, parseDependencyScanArtifact } from './dependency-scan.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const hash = (value) => createHash('sha256').update(value).digest('hex');
 const readScan = (root, config) => readWorkPath(root, config.scan, { expect: 'work-output', family: 'dependency-scan' });
@@ -388,7 +388,7 @@ export function main(argv) {
   console.log(JSON.stringify(receipt));
   return result.status === 'BLOCKED' || result.status === 'NEEDS_CONTEXT' ? 1 : 0;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectRun(import.meta.url)) {
   try { process.exitCode = main(process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

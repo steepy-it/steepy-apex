@@ -2673,8 +2673,8 @@ test('live-observability docs lock the bridge boundary, safe logging contract, a
     'capability matrix must remain dated and tied to the current plugin version');
 
   for (const required of [
-    'claude -p <prompt> --dangerously-skip-permissions --allowedTools Task,Bash,Glob,Grep,Read,Edit,Write,TodoWrite,Skill --output-format stream-json --verbose --forward-subagent-text --name <display-name>',
-    'codex exec --dangerously-bypass-approvals-and-sandbox --color never --json <prompt>',
+    'claude -p <prompt> --permission-mode auto --output-format stream-json --verbose --forward-subagent-text --name <display-name>',
+    'codex exec --approve-for-me --color never --json <prompt>',
     'opencode run --standalone --auto --format json --title <display-name> <prompt>',
   ]) {
     assert.ok(architecture.includes(required), `architecture must show the complete mapped command: ${required}`);

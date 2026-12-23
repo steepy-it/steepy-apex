@@ -1,8 +1,7 @@
 // Init provenance certifies only the public producer's exact file operations.
 // It never edits the completed run, applies the scaffold, or excludes providers.
 import fs from 'node:fs';
-import { join, resolve, dirname } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createHash } from 'node:crypto';
 import { adoptUnmanagedClaudeImport, normalizeProjectModel, planProjectScaffold, renderProjectArtifact, withProjectScaffoldLock } from './project-scaffold.mjs';
@@ -10,6 +9,7 @@ import { parseStrictJson, validateRef, validateAppEntry, validateId, validatePat
 import { observeApplication, applicationIdentity, applicationChanges, withApplicationSnapshotLease } from './inception-snapshot.mjs';
 import { parseRunDescriptor, verifyComplete } from './inception-state.mjs';
 import { writeAllSync } from './write-all.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 export const GOVERNANCE_PENDING = '.apex/init-provenance.pending.json';
 export const GOVERNANCE_RECEIPT = '.apex/init-provenance.json';
@@ -451,4 +451,4 @@ export function main(argv = process.argv.slice(2)) {
     console.log(JSON.stringify({ ok: true, id: receipt.id, status: receipt.status, path: receipt.status === 'complete' ? GOVERNANCE_RECEIPT : GOVERNANCE_PENDING })); return 0;
   } catch (error) { console.error(error.message); return 1; }
 }
-if (process.argv[1] && fileURLToPath(import.meta.url) === resolve(process.argv[1])) process.exitCode = main();
+if (isDirectRun(import.meta.url)) process.exitCode = main();
