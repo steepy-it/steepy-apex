@@ -22,6 +22,7 @@ export const EVIDENCE_RECORD_IDS = Object.freeze([
   'opencode',
   'pi',
   'deepseek-harness',
+  'antigravity-cli',
 ]);
 export const REQUIRED_CAPABILITIES = Object.freeze({
   'plugin-preflight': Object.freeze([
@@ -60,6 +61,15 @@ export const REQUIRED_CAPABILITIES = Object.freeze({
     'commands',
     'model-callable-skill-tool',
     'bootstrap-lifecycle',
+  ]),
+  'antigravity-cli': Object.freeze([
+    'plugin-install-load',
+    'skill-discovery',
+    'skill-invocation',
+    'generated-project-bootstrap',
+    'scaffold-check-workflow',
+    'stop-hook-continuation',
+    'plan-alias-invocation',
   ]),
 });
 
@@ -289,6 +299,7 @@ export function validateProductState(rootInput, packagePaths) {
     ['package.json', readJson(join(root, 'package.json'), 'package.json')],
     ['.claude-plugin/plugin.json', readJson(join(root, '.claude-plugin', 'plugin.json'), 'Claude manifest')],
     ['.codex-plugin/plugin.json', readJson(join(root, '.codex-plugin', 'plugin.json'), 'Codex manifest')],
+    ['.antigravity-plugin/plugin.json', readJson(join(root, '.antigravity-plugin', 'plugin.json'), 'Antigravity manifest')],
   ];
   const version = manifests[0][1].version;
   parseVersion(version);

@@ -24,15 +24,17 @@ const MANIFEST = '.claude-plugin/plugin.json';
 const OBJECT_NAME_RE = /^[0-9a-f]{40}(?:[0-9a-f]{24})?$/;
 
 // Root-anchored: an entry ending in `/` drops that top-level directory, any other entry
-// drops exactly that path. Nested namesakes such as `docs/tests/` survive. `hooks/` and
-// `.claude/settings.json` hold the only command hooks, which the directory accepts only
-// from Verified organizations.
+// drops exactly that path. Nested namesakes such as `docs/tests/` survive. `hooks/`, the
+// root `hooks.json` and `.claude/settings.json` hold the only command hooks, which the
+// directory accepts only from Verified organizations.
 export const DIRECTORY_DENYLIST = Object.freeze([
   'tests/',
   '.github/',
   '.codex-plugin/',
+  '.antigravity-plugin/',
   'CLAUDE.md',
   'hooks/',
+  'hooks.json',
   '.claude/settings.json',
 ]);
 

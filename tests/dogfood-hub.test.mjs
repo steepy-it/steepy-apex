@@ -14,7 +14,7 @@ const readStable = (...parts) => readFileSync(join(repoRoot, ...parts), 'utf8');
 const projectScaffold = join(repoRoot, 'scripts', 'project-scaffold.mjs');
 const dogfoodModel = {
   projectName: 'steepy-apex',
-  description: 'Your codebase\'s rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.',
+  description: 'Your codebase\'s rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.',
   devCommands: ['npm test'],
   surfaces: [
     { name: 'adapters', path: 'adapters', agent: 'adapters-agent', testCmd: 'npm test' },
@@ -161,6 +161,8 @@ test('scripts standard locks bounded physical stable reads and canonical provide
   assert.match(scripts, /node_modules[\s\S]*exact directory[\s\S]*not inspect[\s\S]*blind spot[\s\S]*near-name/i);
   assert.match(scripts, /all recursive[\s\S]*provider presence[\s\S]*reverse agent[\s\S]*skill[\s\S]*node_modules/i);
   assert.match(scripts, /linked Git worktree[\s\S]*blind spot[\s\S]*gitdir[\s\S]*submodule pointer[\s\S]*stay scanned/i);
+  assert.match(scripts, /outside the blind spots named below/i);
+  assert.match(scripts, /exact repository path `\.agents\/plugins` is a fourth explicit blind spot[\s\S]*whatever its type[\s\S]*without inspecting[\s\S]*plugin packages[\s\S]*marketplace[\s\S]*`plugins-old`[\s\S]*`plugins` entry anywhere else[\s\S]*stay scanned/i);
   assert.match(scripts, /package\.json[\s\S]*unsafe[\s\S]*controlled error[\s\S]*absent[\s\S]*malformed/i);
   assert.match(scripts, /terminal separator[\s\S]*dot[\s\S]*directory/i);
   assert.match(scripts, /reverse routing[\s\S]*canonical provider agent identities[\s\S]*nested namesake/i);
@@ -332,7 +334,7 @@ test('stable hub locks the deterministic Gear-4 event, recovery, and evidence bo
     /work-paths\.mjs[\s\S]{0,500}`spec \| goal \| criteria \| work-output`/i,
     'scripts standard must carry the implementation work-type order exactly',
   );
-  assert.match(scripts, /Claude[\s\S]*Codex[\s\S]*OpenCode[\s\S]*Pi[\s\S]*DeepSeek[\s\S]*runner-unavailable/i);
+  assert.match(scripts, /Claude[\s\S]*Codex[\s\S]*OpenCode[\s\S]*Pi[\s\S]*DeepSeek[\s\S]*Antigravity[\s\S]*runner-unavailable/i);
 
   assert.match(tests, /workflow-state[\s\S]*loop-engineer[\s\S]*one-suite-per-script/i);
   assert.match(tests, /hostile deterministic runtime matrix/i);
@@ -342,7 +344,7 @@ test('stable hub locks the deterministic Gear-4 event, recovery, and evidence bo
   assert.match(tests, /intra-command[\s\S]*tracked[\s\S]*untracked[\s\S]*mixed[\s\S]*new process/i);
   assert.match(tests, /unreliable verifier[\s\S]*zero repository-local mutation/i);
   assert.match(tests, /fake-runner[\s\S]*APEX-P2-10/i);
-  assert.match(tests, /five-provider LIVE[\s\S]*APEX-P1-04[\s\S]*open/i);
+  assert.match(tests, /six-provider LIVE[\s\S]*APEX-P1-04[\s\S]*open/i);
 });
 
 test('the dogfood canonical bootstrap owns the public project-navigation contract', () => {
@@ -577,6 +579,24 @@ function glossaryEntry(glossary, term) {
   return match ? match[0] : null;
 }
 
+test('glossary.md records the skill alias and the host-specific adapter; adapters.md records the plugin hook and manifest conventions', () => {
+  const glossary = readFileSync(join(repoRoot, '.apex', 'glossary.md'), 'utf8');
+  const alias = glossaryEntry(glossary, 'Skill alias');
+  assert.ok(alias, 'glossary.md must have a Skill alias entry');
+  assert.match(alias, /another\s+name\s+on\s+one\s+harness\s+that\s+reserves\s+the\s+original\s+name/);
+  assert.match(alias, /\/steepy-plan/);
+  assert.match(alias, /holds\s+no\s+rule[\s\S]*wiring,\s+not\s+a\s+second\s+skill\s+copy/);
+  assert.match(glossaryEntry(glossary, 'Adapter') ?? '', /host-specific\s+glue/);
+  const subset = glossaryEntry(glossary, 'Open SKILL.md subset') ?? '';
+  assert.match(subset, /Antigravity/);
+  assert.match(subset, /the\s+other\s+four/);
+  const adapters = readFileSync(join(repoRoot, '.apex', 'standards', 'adapters.md'), 'utf8');
+  assert.match(adapters, /`adapters\/antigravity\/`[\s\S]*`\.antigravity-plugin\/`[\s\S]*root\s+`hooks\.json`/);
+  assert.match(adapters, /host\s+that\s+starts\s+a\s+plugin\s+hook\s+outside\s+the\s+project[\s\S]*?takes\s+the\s+project\s+folder\s+from\s+the\s+host's\s+input,\s+never\s+from\s+its\s+working\s+directory/);
+  assert.match(adapters, /Claude\s+Code\s+and\s+Codex\s+start\s+the\s+hook\s+in\s+the\s+project,\s+so\s+their\s+hooks\s+pass\s+`\.`/);
+  assert.match(adapters, /Antigravity\s+manifest\s+declares\s+no\s+Agent\s+Plugins\s+`\$schema`[\s\S]*`\/steepy-plan`\s+disappears\s+without\s+an\s+error/);
+});
+
 test('glossary.md Gear entry\'s scale reaches gear 4', () => {
   const glossary = readFileSync(join(repoRoot, '.apex', 'glossary.md'), 'utf8');
   const entry = glossaryEntry(glossary, 'Gear');
@@ -801,7 +821,7 @@ test('conventions.md Versioning & release records the Claude directory payload r
   assert.ok(section, 'conventions.md must have a "## Versioning & release" section');
   assert.match(section, /Enforcement:[\s\S]*?\+ Claude\s+directory\s+payload\s+commit on merge/);
   assert.match(section, /`claude-directory`[\s\S]*never `main`/);
-  assert.match(section, /`tests\/`[\s\S]*`\.github\/`[\s\S]*`\.codex-plugin\/`[\s\S]*`CLAUDE\.md`/);
+  assert.match(section, /`tests\/`[\s\S]*`\.github\/`[\s\S]*`\.codex-plugin\/`[\s\S]*`\.antigravity-plugin\/`[\s\S]*`CLAUDE\.md`[\s\S]*`hooks\.json`/);
   assert.match(section, /never force-pushed/);
   assert.match(section, /reviewer holds?/);
   assert.doesNotMatch(section, /\.png\b/i);

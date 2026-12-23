@@ -193,7 +193,7 @@ test('CLI: a one-line minified source page prints short evidence lines and the s
   const dir = mkdtempSync(join(tmpdir(), 'steepy-vmm-minified-'));
   try {
     const page = join(dir, 'page.html');
-    const ids = ['claude-haiku-5-5', 'claude-sonnet-5-5', 'claude-opus-5-5'];
+    const ids = ['claude-haiku-5-5', 'claude-sonnet-5-6', 'claude-opus-5-6'];
     writeFileSync(page, ids.map((id) => `${'<div class="x">'.repeat(4000)}<code>${id}</code>`).join(''));
     const run = runCli(['--harness', 'claude', '--source-file', `anthropic=${page}`]);
     assert.equal(run.status, 0, run.stderr);

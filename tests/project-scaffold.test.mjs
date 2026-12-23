@@ -735,6 +735,88 @@ test('orphan discovery excludes only exact node_modules directory subtrees', () 
   assert.deepEqual(planProjectScaffold({ hubRoot: linked, model: model(), templatesDir }).conflicts, []);
 });
 
+function fillFakePlugin(root, directory) {
+  put(root, `${directory}/skills/demo/SKILL.md`, '<!-- steepy:generated:web-agent-claude:v1 -->\n');
+  put(root, `${directory}/notes.any`, '<!-- steepy:generated:Not_A_Slug:v1 -->\n');
+  put(root, `${directory}/skills/big/SKILL.md`, `# big\n${'x'.repeat(1024 * 1024 + 1)}`);
+  symlinkSync(join(root, 'no-such-target'), join(root, directory, 'broken-link'));
+}
+
+const PLUGIN_INSTALL_SHAPES = [
+  ['plain copy', (root) => fillFakePlugin(root, '.agents/plugins/steepy-apex')],
+  ['clone', (root) => {
+    fillFakePlugin(root, '.agents/plugins/steepy-apex');
+    put(root, '.agents/plugins/steepy-apex/.git/HEAD', 'ref: refs/heads/main\n');
+  }],
+  ['submodule', (root) => {
+    fillFakePlugin(root, '.agents/plugins/steepy-apex');
+    put(root, '.agents/plugins/steepy-apex/.git', 'gitdir: ../../../.git/modules/steepy-apex\n');
+  }],
+  ['symlinked plugin', (root) => {
+    const external = mkdtempSync(join(tmpdir(), 'steepy-plugin-external-'));
+    fillFakePlugin(external, 'pkg');
+    mkdirSync(join(root, '.agents', 'plugins'), { recursive: true });
+    symlinkSync(join(external, 'pkg'), join(root, '.agents', 'plugins', 'steepy-apex'), 'dir');
+  }],
+  ['plugins folder as a symlink', (root) => {
+    const external = mkdtempSync(join(tmpdir(), 'steepy-plugin-external-'));
+    fillFakePlugin(external, 'steepy-apex');
+    mkdirSync(join(root, '.agents'), { recursive: true });
+    symlinkSync(external, join(root, '.agents', 'plugins'), 'dir');
+  }],
+  ['plugins as an ordinary file', (root) => {
+    put(root, '.agents/plugins', '<!-- steepy:generated:Not_A_Slug:v1 -->\n');
+  }],
+  ['plugins as a FIFO', (root) => {
+    mkdirSync(join(root, '.agents'), { recursive: true });
+    const fifo = spawnSync('mkfifo', [join(root, '.agents', 'plugins')], { encoding: 'utf8' });
+    assert.equal(fifo.status, 0, fifo.stderr);
+  }],
+];
+
+for (const [label, arrange] of PLUGIN_INSTALL_SHAPES) {
+  test(`planner ignores the installed plugins folder: ${label}`, {
+    skip: label.endsWith('FIFO') && process.platform === 'win32',
+  }, () => {
+    const without = planProjectScaffold({ hubRoot: tempHub(), model: model(), templatesDir });
+    const hubRoot = tempHub();
+    arrange(hubRoot);
+    const plan = planProjectScaffold({ hubRoot, model: model(), templatesDir });
+    assert.deepEqual(plan.conflicts, without.conflicts, label);
+    assert.deepEqual(plan.operations, without.operations, label);
+  });
+}
+
+test('the preview CLI survives a plugin holding a non-slug generated marker', () => {
+  const script = join(here, '..', 'scripts', 'project-scaffold.mjs');
+  const hubRoot = tempHub();
+  fillFakePlugin(hubRoot, '.agents/plugins/steepy-apex');
+  const modelPath = join(hubRoot, 'model.json');
+  writeFileSync(modelPath, JSON.stringify(model()));
+  const result = spawnSync(process.execPath, [script, '--hub', hubRoot, '--model', modelPath], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  const preview = JSON.parse(result.stdout.trimEnd().split('\n')[0]);
+  assert.deepEqual(preview.conflicts ?? [], []);
+});
+
+test('near names of the installed plugins folder stay reported by the planner', () => {
+  for (const [label, path] of [
+    ['near-name', '.agents/plugins-old/pkg/renamed.any'],
+    ['nested', '.agents/nested/plugins/pkg/renamed.any'],
+    ['skills', '.agents/skills/plugins/pkg/renamed.any'],
+    ['claude', '.claude/plugins/pkg/renamed.any'],
+  ]) {
+    const hubRoot = tempHub();
+    put(hubRoot, path, `<!-- steepy:generated:near-${label}:v1 -->\n`);
+    const plan = planProjectScaffold({ hubRoot, model: model(), templatesDir });
+    assert.deepEqual(
+      plan.conflicts.map((conflict) => [conflict.artifactId, conflict.path, conflict.reason]),
+      [[`near-${label}`, path, 'orphan']],
+      label,
+    );
+  }
+});
+
 test('unsupported explicit Codex inheritance is refused without automatic repair', () => {
   const hubRoot = tempHub();
   applyProjectScaffold({ hubRoot, plan: planProjectScaffold({ hubRoot, model: model(), templatesDir }) });

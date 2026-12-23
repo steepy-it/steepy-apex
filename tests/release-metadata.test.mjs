@@ -49,6 +49,7 @@ test('release identity uses steepy-apex and steepy-it consistently', () => {
   const plugin = readJson('.claude-plugin/plugin.json');
   const marketplace = readJson('.claude-plugin/marketplace.json');
   const codexPlugin = readJson('.codex-plugin/plugin.json');
+  const antigravityPlugin = readJson('.antigravity-plugin/plugin.json');
 
   assert.equal(pkg.name, 'steepy-apex');
   assert.equal(pkg.author.name, 'steepy-it');
@@ -60,6 +61,7 @@ test('release identity uses steepy-apex and steepy-it consistently', () => {
   assert.equal(marketplace.plugins[0].name, 'steepy-apex');
   assert.equal(marketplace.plugins[0].source, './');
   assert.equal(codexPlugin.name, 'steepy-apex');
+  assert.equal(antigravityPlugin.name, 'steepy-apex');
 
   assert.match(pkg.version, /^\d+\.\d+\.\d+$/);
   assert.equal(pkg.private, false);
@@ -69,11 +71,13 @@ test('release identity uses steepy-apex and steepy-it consistently', () => {
   assert.equal(plugin.version, pkg.version);
   assert.match(codexPlugin.version, /^\d+\.\d+\.\d+$/);
   assert.equal(codexPlugin.version, pkg.version);
+  assert.equal(antigravityPlugin.version, pkg.version);
 
   assertNoGenericOwnerToken(pkg, 'package.json');
   assertNoGenericOwnerToken(plugin, '.claude-plugin/plugin.json');
   assertNoGenericOwnerToken(marketplace, '.claude-plugin/marketplace.json');
   assertNoGenericOwnerToken(codexPlugin, '.codex-plugin/plugin.json');
+  assertNoGenericOwnerToken(antigravityPlugin, '.antigravity-plugin/plugin.json');
 });
 
 test('search keywords stay identical across npm, both plugin manifests and the Claude marketplace entry', () => {
@@ -81,6 +85,7 @@ test('search keywords stay identical across npm, both plugin manifests and the C
   const plugin = readJson('.claude-plugin/plugin.json');
   const marketplace = readJson('.claude-plugin/marketplace.json');
   const codexPlugin = readJson('.codex-plugin/plugin.json');
+  const antigravityPlugin = readJson('.antigravity-plugin/plugin.json');
 
   assert.ok(Array.isArray(plugin.keywords) && plugin.keywords.length > 0, '.claude-plugin/plugin.json must declare keywords');
   for (const keyword of plugin.keywords) {
@@ -89,6 +94,7 @@ test('search keywords stay identical across npm, both plugin manifests and the C
   assert.equal(new Set(plugin.keywords).size, plugin.keywords.length, 'keywords must not repeat');
   assert.deepEqual(pkg.keywords, plugin.keywords, 'package.json keywords must match .claude-plugin/plugin.json');
   assert.deepEqual(codexPlugin.keywords, plugin.keywords, '.codex-plugin/plugin.json keywords must match .claude-plugin/plugin.json');
+  assert.deepEqual(antigravityPlugin.keywords, plugin.keywords, '.antigravity-plugin/plugin.json keywords must match .claude-plugin/plugin.json');
   assert.deepEqual(marketplace.plugins[0].keywords, plugin.keywords, 'marketplace entry keywords must match .claude-plugin/plugin.json');
   assert.equal(marketplace.plugins[0].category, 'development');
 });
@@ -157,13 +163,14 @@ test('public safety copy uses a command-family effects matrix and current native
   }
   assert.match(community, /eleven canonical skills/i);
   assert.match(community, /loop-engineer/i);
-  assert.match(community, /five native harnesses/i);
+  assert.match(community, /six native harnesses/i);
+  assert.match(community, /Pi, DeepSeek Harness, and Antigravity CLI each have shipped native installation wiring/);
   assert.doesNotMatch(community, /Codex adapters are separate future work/i);
 });
 
-test('scripts/bump-version.mjs bumps package.json, .claude-plugin/plugin.json, and .codex-plugin/plugin.json in lockstep (three-way)', () => {
+test('scripts/bump-version.mjs bumps package.json, .claude-plugin/plugin.json, .codex-plugin/plugin.json, and .antigravity-plugin/plugin.json in lockstep (four-way)', () => {
   // Mirrors tests/bump-version.test.mjs's temp-copy fixture pattern, extended with the
-  // third manifest. This is the suite that actually falsifies bump-version's write
+  // later manifests. This is the suite that actually falsifies bump-version's write
   // behavior: the static identity assert above only locks the CURRENT repo state
   // (already 0.5.0 everywhere since T6), so it can't catch a bump script that forgets
   // to write .codex-plugin/plugin.json.
@@ -183,6 +190,11 @@ test('scripts/bump-version.mjs bumps package.json, .claude-plugin/plugin.json, a
       join(fixtureRoot, '.codex-plugin', 'plugin.json'),
       JSON.stringify({ name: 'demo', version: '1.2.3' }, null, 2) + '\n',
     );
+    mkdirSync(join(fixtureRoot, '.antigravity-plugin'), { recursive: true });
+    writeFileSync(
+      join(fixtureRoot, '.antigravity-plugin', 'plugin.json'),
+      JSON.stringify({ name: 'demo', version: '1.2.3' }, null, 2) + '\n',
+    );
 
     const origLog = console.log;
     console.log = () => {};
@@ -194,7 +206,7 @@ test('scripts/bump-version.mjs bumps package.json, .claude-plugin/plugin.json, a
     }
     assert.equal(code, 0);
 
-    for (const rel of ['package.json', join('.claude-plugin', 'plugin.json'), join('.codex-plugin', 'plugin.json')]) {
+    for (const rel of ['package.json', join('.claude-plugin', 'plugin.json'), join('.codex-plugin', 'plugin.json'), join('.antigravity-plugin', 'plugin.json')]) {
       const version = JSON.parse(readFileSync(join(fixtureRoot, rel), 'utf8')).version;
       assert.equal(version, '1.2.4', `${rel} must be bumped by scripts/bump-version.mjs`);
     }
@@ -208,12 +220,14 @@ test('npm package uses an explicit release files allowlist', () => {
 
   assert.deepEqual(pkg.files, [
     '.agents/',
+    '.antigravity-plugin/',
     '.claude-plugin/',
     '.codex-plugin/',
     'adapters/',
     'assets/',
     'docs/',
     'hooks/',
+    'hooks.json',
     'scripts/',
     'skills/',
     'templates/',
@@ -321,8 +335,16 @@ test('npm dry-run package excludes local development state', () => {
 });
 
 test('README and linked guides document install paths and release safety notes', () => {
-  const readme = ['README.md', 'docs/installation.md', 'RELEASE.md', 'docs/architecture.md']
-    .map((path) => readFileSync(join(root, path), 'utf8')).join('\n');
+  // Antigravity gives plugin skills no prefix, so bare commands are correct in exactly two places of the
+  // installation guide: its Antigravity CLI section and the table row that starts with `| Antigravity CLI |`.
+  const installation = readFileSync(join(root, 'docs/installation.md'), 'utf8');
+  const sectionMatch = /^### Antigravity CLI\n[\s\S]*?(?=^#{2,3} )/m.exec(installation);
+  assert.ok(sectionMatch, 'installation guide must have an Antigravity CLI section ending at the next heading');
+  const tableRow = /^\| Antigravity CLI \|.*\n/m.exec(installation);
+  assert.ok(tableRow, 'installation guide must have an Antigravity CLI table row');
+  const installationScanned = installation.replace(sectionMatch[0], '').replace(tableRow[0], '');
+  const readme = [readFileSync(join(root, 'README.md'), 'utf8'), installationScanned,
+    readFileSync(join(root, 'RELEASE.md'), 'utf8'), readFileSync(join(root, 'docs/architecture.md'), 'utf8')].join('\n');
 
   assert.match(readme, /\/plugin marketplace add steepy-it\/steepy-apex/);
   assert.match(readme, /\/plugin install steepy-apex@steepy-apex/);
@@ -394,7 +416,7 @@ test('RELEASE.md documents validation, smoke test, release, and rollback steps',
     '.github/workflows/release.yml',
     'Rollback',
     'docs/maintainers/release-evidence.md',
-    '`.codex-plugin/plugin.json` in three-way lockstep',
+    '`.antigravity-plugin/plugin.json` in four-way lockstep',
     'claude.ai/directory/manage',
     '`claude-directory`',
     'scripts/publish-directory-branch.mjs',
@@ -427,12 +449,16 @@ test('release evidence reference documents the optional release audit verificati
     'OpenCode',
     'Pi',
     'DeepSeek Harness',
+    'Antigravity CLI',
+    'antigravity-cli',
+    'plan-alias-invocation',
     'native-specialist-dispatch',
     'evidence-only commit',
     'it does not block publication',
   ]) {
     assert.ok(release.includes(required), `RELEASE.md must mention: ${required}`);
   }
+  assert.match(release, /All seven records/);
   assert.match(release, /30 days/);
   assert.match(release, /schema validates documented records[\s\S]*does not prove/i);
 });
@@ -477,10 +503,27 @@ test('RELEASE.md smoke test uses local gitignored apex work artifacts', () => {
   assert.doesNotMatch(release, /\.apex\/plans\/_INDEX\.md/);
 });
 
-test('Installation guide documents native five-harness install journeys', () => {
+test('Installation guide tells how to switch agents between phases', () => {
+  const guide = readFileSync(join(root, 'docs/installation.md'), 'utf8');
+  const section = /^### Switching agents between phases\n[\s\S]*?(?=^#{2,3} )/m.exec(guide)?.[0];
+  assert.ok(section, 'installation guide must have a section on switching agents between phases');
+  for (const required of [
+    'handoff: steepy-apex/v1',
+    'same folder',
+    '`.apex/work/`',
+    "starts Claude Code's own review",
+    'next: steepy-apex/plan',
+    'paste only the block, from `handoff:` down',
+    'v1.4.2',
+  ]) {
+    assert.ok(section.includes(required), `the section must mention: ${required}`);
+  }
+});
+
+test('Installation guide documents native six-harness install journeys', () => {
   const readme = readFileSync(join(root, 'docs/installation.md'), 'utf8');
 
-  for (const heading of ['### Claude Code', '### Codex', '### OpenCode', '### Pi', '### DeepSeek Harness']) {
+  for (const heading of ['### Claude Code', '### Codex', '### OpenCode', '### Pi', '### DeepSeek Harness', '### Antigravity CLI']) {
     assert.ok(readme.includes(heading), `Installation guide must have a "${heading}" installation heading`);
   }
 
@@ -489,6 +532,17 @@ test('Installation guide documents native five-harness install journeys', () => 
     'steepy-apex@git+https://github.com/steepy-it/steepy-apex.git#vX.Y.Z',
     'pi install git:github.com/steepy-it/steepy-apex@vX.Y.Z',
     'the package is not published yet',
+    'git submodule add https://github.com/steepy-it/steepy-apex.git .agents/plugins/steepy-apex',
+    'git clone --depth 1 --branch vX.Y.Z https://github.com/steepy-it/steepy-apex.git .agents/plugins/steepy-apex',
+    'agy plugin install https://github.com/steepy-it/steepy-apex/tree/vX.Y.Z',
+    "echo '.agents/plugins/steepy-apex/' >> .gitignore",
+    '`/steepy-plan`',
+    'Gear-3 autopilot refuses a repository that contains a submodule',
+    'Choose v1.5.0 or later',
+    'everyone who uses steepy-apex in that repository, on any harness, needs v1.5.0 or later',
+    'Codex skips it until you trust it',
+    'Codex skips the hook until you trust it again',
+    'not verified',
   ]) {
     assert.ok(readme.includes(required), `Installation guide must mention: ${required}`);
   }
@@ -603,21 +657,21 @@ test('public docs describe the implemented deterministic Gear-4 controller bound
   );
   assert.match(gear4, /crash-safe resume/i);
   assert.match(gear4, /Claude[\s\S]*Codex[\s\S]*OpenCode/);
-  assert.match(gear4, /Pi[\s\S]*DeepSeek[\s\S]*`runner-unavailable`/i);
-  assert.match(gear4, /fake-runner[\s\S]*not[\s\S]*five-provider LIVE|five-provider LIVE[\s\S]*not[\s\S]*fake-runner/i);
-  assert.match(gear4, /five-provider LIVE[\s\S]*remains open/i);
+  assert.match(gear4, /Pi[\s\S]*DeepSeek[\s\S]*Antigravity[\s\S]*`runner-unavailable`/i);
+  assert.match(gear4, /fake-runner[\s\S]*not[\s\S]*six-provider LIVE|six-provider LIVE[\s\S]*not[\s\S]*fake-runner/i);
+  assert.match(gear4, /six-provider LIVE[\s\S]*remains open/i);
 
   assert.match(
     readme,
     /bounded autonomous loop/i,
   );
   assert.match(gear4, /four outcomes/i);
-  assert.match(readme, /Claude, Codex, and OpenCode[\s\S]*Pi and DeepSeek[\s\S]*runner-unavailable/i);
+  assert.match(readme, /Claude, Codex, and OpenCode[\s\S]*Pi, DeepSeek, and Antigravity[\s\S]*runner-unavailable/i);
   const workflowSummary = readFileSync(join(root, 'docs/workflow.md'), 'utf8');
   const workflowGear4 = workflowSummary.match(/^- \*\*Gear-4 terminal controller\*\* — ([^\n]+)$/mu)?.[1];
   assert.ok(workflowGear4, 'Workflow guide must retain the Gear-4 capability and evidence summary');
   assert.match(workflowGear4, /fake-runner[\s\S]*runtime-only evidence/i);
-  assert.match(workflowGear4, /five-provider LIVE[\s\S]*remains open/i);
+  assert.match(workflowGear4, /six-provider LIVE[\s\S]*remains open/i);
   assert.doesNotMatch(workflowSummary, /APEX-P\d|m5a|port-apex|Task 7 canary/,
     'the user workflow guide must not carry internal tracker IDs or run names');
 });
@@ -643,7 +697,7 @@ test('COMMUNITY_SUBMISSION.md contains marketplace review copy and safety disclo
     "Your codebase's rules, followed by every AI coding agent",
     'claude.ai/directory/manage',
     '`claude-directory`',
-    'five native harnesses',
+    'six native harnesses',
     'Command-family effects matrix',
     'zero third-party runtime dependencies',
     'Stop hook',
@@ -704,4 +758,42 @@ test('docs/workflow.md does not reference the gears diagram', () => {
   const workflow = readFileSync(join(root, 'docs/workflow.md'), 'utf8');
   assert.ok(!workflow.includes('workflow-gears.png'));
   assert.doesNotMatch(workflow, /<img\b|<picture\b|<a\b/i);
+});
+
+test('every manifest and the community text carry the same project description naming Antigravity CLI', () => {
+  const expected = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).description;
+  assert.match(expected, /Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI that keeps/);
+  const manifests = [
+    ['.claude-plugin', 'plugin.json'],
+    ['.codex-plugin', 'plugin.json'],
+    ['.antigravity-plugin', 'plugin.json'],
+  ];
+  for (const parts of manifests) {
+    const manifest = JSON.parse(readFileSync(join(root, ...parts), 'utf8'));
+    assert.equal(manifest.description, expected, `${parts.join('/')} description`);
+  }
+  for (const parts of [['.claude-plugin', 'marketplace.json'], ['.agents', 'plugins', 'marketplace.json']]) {
+    const marketplace = JSON.parse(readFileSync(join(root, ...parts), 'utf8'));
+    for (const plugin of marketplace.plugins) {
+      assert.equal(plugin.description, expected, `${parts.join('/')} plugin description`);
+    }
+  }
+  const community = readFileSync(join(root, 'COMMUNITY_SUBMISSION.md'), 'utf8');
+  assert.ok(community.includes(expected), 'COMMUNITY_SUBMISSION.md short description');
+});
+
+test('harness lists in the public prose name Antigravity CLI', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.match(readme, /plugin for Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI\./);
+  assert.match(readme, /\*\*OpenCode, Pi, DeepSeek Harness, and Antigravity CLI\*\* install from a clone or a Git tag/);
+  assert.match(readme, /In Claude Code and Antigravity CLI it also runs as a Stop hook at the end of every turn/);
+  const release = readFileSync(join(root, 'RELEASE.md'), 'utf8');
+  assert.match(release, /distribution to OpenAI, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI\./);
+  assert.match(release, /all six harnesses/);
+  assert.match(release, /### DeepSeek Harness[\s\S]*### Antigravity CLI[\s\S]*\/steepy-plan[\s\S]*Stop hook[\s\S]*## Rollback/);
+  const architecture = readFileSync(join(root, 'docs/architecture.md'), 'utf8');
+  assert.match(architecture, /natively in Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI —/);
+  assert.match(architecture, /Antigravity CLI\s+reads the generated `AGENTS\.md`/);
+  const conventions = readFileSync(join(root, '.apex/conventions.md'), 'utf8');
+  assert.match(conventions, /Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI: the eleven skills/);
 });

@@ -218,6 +218,35 @@ test('chain skills: byte-identical canonical manual handoff contract', () => {
     'the security-decisions bound-content rule belongs to review finish.md, not the shared block');
 });
 
+test('chain skills: the envelope names its plugin in `next`, while artifact headers keep the plain phase', () => {
+  const phases = ['brainstorm', 'plan', 'implement', 'review', 'loop-engineer'];
+  const block = skillText('brainstorm')
+    .match(/<!-- steepy:manual-handoff:v1:start -->[\s\S]*?<!-- steepy:manual-handoff:v1:end -->/)?.[0];
+  assert.ok(block, 'canonical manual-handoff block must exist');
+  assert.match(block, /handoff: steepy-apex\/v1\nnext: steepy-apex\/<phase>\nrequired:/);
+  assert.match(block, /Accept the plain\s+`<phase>`\s+as well/, 'envelopes from v1.4.2 and earlier stay valid');
+  assert.match(block, /`human` has no prefix/);
+  assert.match(block, /artifact\s+headers keep the plain `next: <phase>`/);
+  assert.match(block, /new session of this agent, paste all of it; in another agent, paste only from `handoff:` down/);
+  assert.match(block, /Reject[^.]*a `next` that is neither this phase nor `steepy-apex\/` plus this phase/);
+
+  const emitted = { brainstorm: ['implement', 'plan'], plan: ['implement'], implement: ['implement', 'review'], review: [], 'loop-engineer': ['review'] };
+  for (const name of phases) {
+    const text = skillText(name);
+    const envelopes = [...text.matchAll(/^ *handoff: steepy-apex\/v1\n *next: (.+)$/gm)].map((match) => match[1]);
+    const targets = new Set(envelopes.filter((next) => next !== 'steepy-apex/<phase>' && next !== 'human'));
+    assert.deepEqual([...targets].sort(), emitted[name].map((phase) => `steepy-apex/${phase}`), `${name} envelopes`);
+    const steps = text.replace(/<!-- steepy:manual-handoff:v1:start -->[\s\S]*?<!-- steepy:manual-handoff:v1:end -->/, '');
+    if (name !== 'review') {
+      assert.match(steps, /(?:shown(?: to the user)? as|Show both to the user as|Show the envelope as)\s+`manual-handoff\.md` says/,
+        `${name} must show its envelope as the shared block says`);
+    }
+    const headers = [...text.matchAll(/<!-- steepy-workflow: v1\n[\s\S]*?-->/g)].map((match) => match[0]);
+    assert.ok(headers.length > 0, `${name} must show a workflow header`);
+    for (const header of headers) assert.doesNotMatch(header, /^next: steepy-apex\//m, `${name} header`);
+  }
+});
+
 test('chain skills: canonical workflow-header phase identity includes the Gear-4 goal contract', () => {
   const names = ['brainstorm', 'plan', 'implement', 'review', 'loop-engineer'];
   const canonicalDomain = '<brainstorm|plan|implement|review|loop-engineer|goal-contract>';
@@ -2145,7 +2174,7 @@ test('loop-engineer: Gear-4 handoff emits known native review invocation beside 
   const step5 = sectionBetween(text, '### Step 5', '## Model Selection');
   assert.match(step5, /active harness[^]*native[^]*review invocation[^]*when known/i);
   assert.match(step5, /(?:unknown|unavailable)[\s\S]*do not[\s\S]*invent syntax/i);
-  assert.match(step5, /handoff: steepy-apex\/v1\nnext: review\nrequired:\n\s+goal: <goal-path>\n\s+loop-ledger: <loop-ledger-path>\nonDemand: none/);
+  assert.match(step5, /handoff: steepy-apex\/v1\nnext: steepy-apex\/review\nrequired:\n\s+goal: <goal-path>\n\s+loop-ledger: <loop-ledger-path>\nonDemand: none/);
 });
 
 test('review: terminal human handoff emits no subsequent skill invocation', () => {

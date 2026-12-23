@@ -155,13 +155,13 @@ test('all runs only canonical descriptors, proves nonce lifecycle, redacts logs,
   assert.equal(result.signal, null);
   const report = rows(run.output);
   assert.deepEqual(report.map(({ harness }) => harness), [
-    'claude', 'codex', 'opencode', 'pi', 'deepseek',
+    'claude', 'codex', 'opencode', 'pi', 'deepseek', 'antigravity',
   ]);
   assert.deepEqual(report.map(({ verdict }) => verdict), [
-    'PASS', 'PASS', 'PASS', 'NOT RUN', 'NOT RUN',
+    'PASS', 'PASS', 'PASS', 'NOT RUN', 'NOT RUN', 'NOT RUN',
   ]);
   assert.deepEqual(report.slice(3).map(({ reasonCode }) => reasonCode), [
-    'runner-unavailable', 'runner-unavailable',
+    'runner-unavailable', 'runner-unavailable', 'runner-unavailable',
   ]);
   assert.ok(report.slice(3).every(({ cli, version, durationMs, log }) => (
     cli === null && version === null && durationMs === 0 && log === ''
@@ -308,8 +308,8 @@ test('missing binary and missing credentials are honest NOT RUN verdicts', () =>
   assert.deepEqual(events(missingCredential.events), []);
 });
 
-test('Pi and DeepSeek are always runner-unavailable without invoking lookalike binaries', () => {
-  for (const harness of ['pi', 'deepseek']) {
+test('Pi, DeepSeek, and Antigravity are always runner-unavailable without invoking lookalike binaries', () => {
+  for (const harness of ['pi', 'deepseek', 'antigravity']) {
     const run = tempCase();
     fakeHarness(run, harness);
     const result = runDriver(run, harness);

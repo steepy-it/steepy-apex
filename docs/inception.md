@@ -102,6 +102,7 @@ The skill asks your harness what it really has when the run starts, and degrades
 | OpenCode | Available through its task tool. | Plain text: one question, numbered options. | Per host configuration. |
 | Pi | None; the work runs inline with a declared degradation. | Plain text: one question, numbered options. | Per host configuration. |
 | DeepSeek Harness | None wired; the work runs inline with a declared degradation. | Plain prose: one question, numbered options. | Per host configuration. |
+| Antigravity CLI | Antigravity's own subagents, not verified from our skills; inline otherwise. | Plain prose: one question, numbered options. | Per host permission settings. |
 
 Without network access the run asks you for official sources or blocks; it never pins a remembered version. Each degradation is recorded in the reconnaissance record, or in the next resume note when it is first met after approval.
 

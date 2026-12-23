@@ -56,7 +56,8 @@ Git worktree of this repository is left out automatically and needs no exclusion
 exclusions hold until approval, when the contract's roots and exclusions replace them.
 
 Then start. This executable illustration uses shell only and forbids commits; adapt it to the
-confirmed policy:
+confirmed policy, and pass the name of the harness you are running in to `--harness` (the
+illustration uses `codex`):
 
 <!-- example:start -->
 ```bash

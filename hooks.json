@@ -1,0 +1,11 @@
+{
+  "steepy-hub-gate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/stop-hook.mjs --host=antigravity",
+        "timeout": 30
+      }
+    ]
+  }
+}

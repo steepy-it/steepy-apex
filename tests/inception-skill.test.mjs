@@ -497,3 +497,10 @@ for (const prefix of ['full-scaffold', 'through-customized-replacement']) test(`
   assert.deepEqual(readFileSync(join(f.repo, '.apex/init-provenance.pending.json')), reservationBytes);
   assert.deepEqual(readFileSync(join(f.repo, area, 'run.json')), descriptorBytes);
 });
+
+test('the start example tells the agent to pass its own harness name, not the illustrated one', () => {
+  const entry = doc('entry.md');
+  const illustrated = [...entry.matchAll(/^node .*inception-state\.mjs start .*--harness (\S+)/gm)].map(match => match[1]);
+  assert.deepEqual(illustrated, ['codex', 'codex'], 'both start examples use the harness the text names');
+  assert.ok(flat(entry).includes('pass the name of the harness you are running in to `--harness` (the illustration uses `codex`)'));
+});

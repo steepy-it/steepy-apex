@@ -18,15 +18,17 @@ const script = join(here, '..', 'scripts', 'publish-directory-branch.mjs');
 const BRANCH = 'claude-directory';
 const SHA = 'a'.repeat(40);
 
-// The seven fixture paths the denylist must drop, written out literally so the
+// The nine fixture paths the denylist must drop, written out literally so the
 // expectation never depends on the code under test.
 const DENYLISTED_FIXTURE_PATHS = [
   'tests/a.test.mjs',
   'tests/fixtures/f.txt',
   '.github/workflows/release.yml',
   '.codex-plugin/plugin.json',
+  '.antigravity-plugin/plugin.json',
   'CLAUDE.md',
   'hooks/hooks.json',
+  'hooks.json',
   '.claude/settings.json',
 ];
 
@@ -100,8 +102,10 @@ function makeFixture() {
     write('tests/fixtures/f.txt', 'denylisted\n');
     write('.github/workflows/release.yml', 'denylisted\n');
     write('.codex-plugin/plugin.json', '{"name":"fixture"}\n');
+    write('.antigravity-plugin/plugin.json', '{"name":"fixture"}\n');
     write('CLAUDE.md', 'denylisted\n');
     write('hooks/hooks.json', '{"hooks":{}}\n');
+    write('hooks.json', '{"hooks":{}}\n');
     write('.claude/settings.json', '{"hooks":{}}\n');
     git(work, 'add', '-A');
     git(work, 'commit', '-q', '-m', 'v1.0.0 - first payload');
@@ -169,8 +173,10 @@ test('DIRECTORY_DENYLIST is the frozen root-anchored denylist', () => {
     'tests/',
     '.github/',
     '.codex-plugin/',
+    '.antigravity-plugin/',
     'CLAUDE.md',
     'hooks/',
+    'hooks.json',
     '.claude/settings.json',
   ]);
   assert.ok(Object.isFrozen(DIRECTORY_DENYLIST));
@@ -186,8 +192,13 @@ test('directoryPaths drops only root-anchored denylist matches and keeps input o
     'tests/x/y',
     'CLAUDE.md.bak',
     '.codex-plugin/plugin.json',
+    '.antigravity-plugin/plugin.json',
     '.githubx/a',
     'CLAUDE.md',
+    'hooks.json',
+    'docs/hooks.json',
+    'hooks.json.bak',
+    'adapters/antigravity/skills/steepy-plan/SKILL.md',
     'hooks/hooks.json',
     'hooks/hooks-codex.json',
     'docs/hooks/a',
@@ -204,6 +215,9 @@ test('directoryPaths drops only root-anchored denylist matches and keeps input o
     'tests-extra/a',
     'CLAUDE.md.bak',
     '.githubx/a',
+    'docs/hooks.json',
+    'hooks.json.bak',
+    'adapters/antigravity/skills/steepy-plan/SKILL.md',
     'docs/hooks/a',
     'hooks-extra/a',
     '.claude/settings.json.bak',

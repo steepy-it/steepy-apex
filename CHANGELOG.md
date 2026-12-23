@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.5.0 (2026-12-23)
+
+- steepy-apex now installs natively in Antigravity CLI (`agy`), the sixth supported agent. It loads
+  the eleven skills and the end-of-turn hub check, for one project or for every project. `plan` is
+  `/steepy-plan` there, because `/plan` is built into Antigravity. Checked with `agy` 1.5.32 and
+  1.6.3 on macOS; the Antigravity app and IDE and Windows are not verified. There is no autopilot
+  and no Gear-4 runner for it. See the
+  [installation guide](docs/installation.md#antigravity-cli).
+- You can finish one phase in one agent and start the next in another. The handoff block now says
+  `next: steepy-apex/<phase>`, so you can paste only the block and the new agent knows which skill
+  to load. Each phase that hands over tells you what to paste. Blocks from v1.4.2 and earlier still
+  work; those versions may refuse the new form, so use the same version in every agent.
+- `validate-hub`, `init` and `new-surface` now skip `.agents/plugins/`, where Antigravity project
+  plugins live. Before, a copy of steepy-apex there was reported as broken hub files. If one person
+  adds the plugin to a repository this way, everyone who uses steepy-apex in it needs v1.5.0
+  or later.
+- Codex: this release changes the end-of-turn hook script, so Codex skips the hook until you trust it
+  again. Open `/hooks` in an interactive session after the update.
+- With the Anthropic provider in OpenCode, the standard tier moves to `claude-sonnet-5-6` and the
+  most-capable tier to `claude-opus-5-6`, at the same prices. The cheap tier stays on
+  `claude-haiku-5-5`, still the current Haiku. Claude Code keeps its `haiku`, `sonnet` and `opus`
+  aliases: on the Anthropic API, with Claude Code v2.1.354 or later, they point to these models.
+- Opus 5.6 needs 30-day data retention. An organization with a zero data retention agreement gets
+  an error on most-capable tasks, unless it turns retention on for a workspace or Anthropic
+  confirms it is eligible. To stay on Opus 5.5 in OpenCode, define your own `steepy-most-capable`
+  subagent with `anthropic/claude-opus-5-5` in your OpenCode config: the plugin never overwrites
+  it. Do the same for any project specialist whose agent file says `model: opus`.
+- `security`: the researcher now reports every candidate it finds, also one it thinks a rule covers
+  or rates below 8, and names the rule it thinks applies. The verifier still decides, so
+  the report keeps the same bar, and each drop with its reason stays in the area's verified file.
+  Before, the researcher dropped those candidates itself, without a trace.
+- `inception`: the start example now says to pass your own agent's name to `--harness`. A copied
+  example could record the run as `codex`.
+- For maintainers: `bump-version.mjs` keeps four manifests in step, and the Claude directory build
+  leaves out the Antigravity manifest and its hook file.
+
 ## v1.4.2 (2026-12-14)
 
 - When the hub has violations, the Stop hook still stops the turn once, but it no longer pushes
