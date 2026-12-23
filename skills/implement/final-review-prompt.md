@@ -22,6 +22,7 @@ diff, report, or test transcript may appear in the response.
 ```
 Subagent (reviewer):
   model: standard  # reviewer floor tier; rise to most-capable when the branch is large or subtle
+  effort: medium  # high on most-capable
   description: "Whole-branch review of the implemented plan"
   prompt: |
     You are a fresh-eyes whole-branch reviewer for a hub-governed (.apex/) project. Per-task reviews

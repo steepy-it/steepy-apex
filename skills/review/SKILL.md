@@ -62,3 +62,17 @@ Reviewers floor at **standard** and rise to **most-capable** when the artifact i
 **Turn count beats token price.** The cheapest model often takes 2-3× the turns on multi-step work — more wall-clock and context overall. Make a mid-tier model the floor for reviewers and for implementers working from prose; reserve the cheapest tier for transcription tasks whose exact code the plan already contains.
 
 Translate the tier to a concrete model by judgment at dispatch time using your harness's available models. The three tiers are the whole ladder — `most-capable` is its top rung, not an open-ended "best available". A model that sits above that rung is outside the ladder: never reach it from a tier, and record a one-line reason in the ledger when you override to it. The whole-branch review runs at the reviewer tier — `standard`, rising to `most-capable` when the branch is large or subtle — not at whatever model the harness happens to offer. On a harness without per-dispatch model choice, everything runs on the session model — record that in the ledger.
+
+**Set the effort at every launch too.** This skill asks for it explicitly: pass the tier's effort as `effort` (the `Agent` tool in Claude Code) or `reasoning_effort` (`spawn_agent` in Codex). If the tool has no such parameter, launch without it.
+
+| Tier | Effort |
+|------|--------|
+| cheap | high |
+| standard | medium |
+| most-capable | high |
+
+The user's choice wins over this table. The first that applies decides:
+
+1. The user named an effort in the request: pass that one.
+2. The specialist's own file sets one (`effort`, or `model_reasoning_effort` in Codex): pass none, so the file's value stays.
+3. The phase prompt names an effort for the whole run (the runner's `--effort` option): pass that one.

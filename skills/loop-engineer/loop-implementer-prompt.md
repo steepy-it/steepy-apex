@@ -7,7 +7,7 @@ workflow state.
 
 ```text
 Subagent (<surface>-agent):
-  model: [MODEL_TIER]  # selected by the controller; floor standard, most-capable only on controller escalation
+  model: [MODEL_TIER]  # selected by the controller; floor standard, most-capable only on controller escalation; the controller passes the tier's effort on the command line
   description: "Gear-4 attempt: <goal>"
   prompt: |
     You are the implementation role for one controller-reserved attempt on a hub-governed

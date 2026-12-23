@@ -11,6 +11,7 @@ the report file is its only write; everything else is read-only.
 ```
 Subagent (explorer):
   model: standard  # explorer tier; the dispatcher translates the tier to a concrete model
+  effort: medium
   description: "Explore the inception source for discovery"
   prompt: |
     You are a fresh-eyes explorer for a hub-governed (.apex/) project, gathering raw material for

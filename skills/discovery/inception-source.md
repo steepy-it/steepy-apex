@@ -33,7 +33,7 @@ directory under it. A stop in this step ends only the inception source; Step 2, 
 2. **Explore.** Ensure `.apex/work/discovery/` exists (create it if absent), then set
    `[REPORT_FILE] = .apex/work/discovery/YYYY-MM-DD-inception.md`. If your harness provides a
    task/subagent tool, dispatch a fresh subagent using `skills/discovery/explore-inception-prompt.md`,
-   and always set `model: standard` explicitly. Pass `[INPUT_PATHS]` = exactly the successful gate's
+   and always set `model: standard` and `effort: medium` explicitly. Pass `[INPUT_PATHS]` = exactly the successful gate's
    `inputPaths` array, unchanged — no other run path. Also pass `[REPORT_FILE]`, `glossary.md` as `[GLOSSARY_PATH]`, `conventions.md` as
    `[CONVENTIONS_PATH]`, and as `[STANDARD_PATHS]` the standard docs of every surface in the routing
    table (the single `standards/<surface>.md`, or the core plus every leaf its mini-routing table

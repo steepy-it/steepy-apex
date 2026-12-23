@@ -1533,6 +1533,20 @@ test('loop-engineer: ships a whole-branch loop final-review prompt over the goal
 
 const WHOLE_BRANCH_REVIEW_SENTENCE = 'The whole-branch review runs at the reviewer tier — `standard`, rising to `most-capable` when the branch is large or subtle — not at whatever model the harness happens to offer.';
 
+const EFFORT_BLOCK = `**Set the effort at every launch too.** This skill asks for it explicitly: pass the tier's effort as \`effort\` (the \`Agent\` tool in Claude Code) or \`reasoning_effort\` (\`spawn_agent\` in Codex). If the tool has no such parameter, launch without it.
+
+| Tier | Effort |
+|------|--------|
+| cheap | high |
+| standard | medium |
+| most-capable | high |
+
+The user's choice wins over this table. The first that applies decides:
+
+1. The user named an effort in the request: pass that one.
+2. The specialist's own file sets one (\`effort\`, or \`model_reasoning_effort\` in Codex): pass none, so the file's value stays.
+3. The phase prompt names an effort for the whole run (the runner's \`--effort\` option): pass that one.`;
+
 const MODEL_SECTION_WITH_REVIEW = `## Model Selection
 
 Always set \`model:\` explicitly when dispatching a subagent. An omitted model inherits the session model (usually the most capable and most expensive) and silently defeats this policy.
@@ -1549,7 +1563,9 @@ Reviewers floor at **standard** and rise to **most-capable** when the artifact i
 
 **Turn count beats token price.** The cheapest model often takes 2-3× the turns on multi-step work — more wall-clock and context overall. Make a mid-tier model the floor for reviewers and for implementers working from prose; reserve the cheapest tier for transcription tasks whose exact code the plan already contains.
 
-Translate the tier to a concrete model by judgment at dispatch time using your harness's available models. The three tiers are the whole ladder — \`most-capable\` is its top rung, not an open-ended "best available". A model that sits above that rung is outside the ladder: never reach it from a tier, and record a one-line reason in the ledger when you override to it. The whole-branch review runs at the reviewer tier — \`standard\`, rising to \`most-capable\` when the branch is large or subtle — not at whatever model the harness happens to offer. On a harness without per-dispatch model choice, everything runs on the session model — record that in the ledger.`;
+Translate the tier to a concrete model by judgment at dispatch time using your harness's available models. The three tiers are the whole ladder — \`most-capable\` is its top rung, not an open-ended "best available". A model that sits above that rung is outside the ladder: never reach it from a tier, and record a one-line reason in the ledger when you override to it. The whole-branch review runs at the reviewer tier — \`standard\`, rising to \`most-capable\` when the branch is large or subtle — not at whatever model the harness happens to offer. On a harness without per-dispatch model choice, everything runs on the session model — record that in the ledger.
+
+${EFFORT_BLOCK}`;
 
 const MODEL_SECTION_WITHOUT_REVIEW = `## Model Selection
 
@@ -1567,7 +1583,9 @@ Reviewers floor at **standard** and rise to **most-capable** when the artifact i
 
 **Turn count beats token price.** The cheapest model often takes 2-3× the turns on multi-step work — more wall-clock and context overall. Make a mid-tier model the floor for reviewers and for implementers working from prose; reserve the cheapest tier for transcription tasks whose exact code the plan already contains.
 
-Translate the tier to a concrete model by judgment at dispatch time using your harness's available models. The three tiers are the whole ladder — \`most-capable\` is its top rung, not an open-ended "best available". A model that sits above that rung is outside the ladder: never reach it from a tier, and record a one-line reason in the ledger when you override to it. On a harness without per-dispatch model choice, everything runs on the session model — record that in the ledger.`;
+Translate the tier to a concrete model by judgment at dispatch time using your harness's available models. The three tiers are the whole ladder — \`most-capable\` is its top rung, not an open-ended "best available". A model that sits above that rung is outside the ladder: never reach it from a tier, and record a one-line reason in the ledger when you override to it. On a harness without per-dispatch model choice, everything runs on the session model — record that in the ledger.
+
+${EFFORT_BLOCK}`;
 
 function modelSection(name) {
   const text = skillHead(name);
@@ -1585,6 +1603,78 @@ test('the five chain skills carry the canonical Model Selection block (with/with
   }
   for (const s of ['brainstorm', 'plan', 'loop-engineer']) {
     assert.equal(modelSection(s), MODEL_SECTION_WITHOUT_REVIEW, `${s} Model Selection block must drop the whole-branch-review sentence`);
+  }
+});
+
+const DISPATCHING_SKILLS = ['brainstorm', 'plan', 'implement', 'review', 'loop-engineer', 'discovery', 'inception', 'security'];
+const TIER_EFFORT = Object.fromEntries(
+  [...EFFORT_BLOCK.matchAll(/^\| (cheap|standard|most-capable) \| (\w+) \|$/gm)].map(([, tier, effort]) => [tier, effort]),
+);
+
+test('every skill that asks for a model carries the effort block exactly once', () => {
+  for (const name of DISPATCHING_SKILLS) {
+    assert.equal(skillHead(name).split(EFFORT_BLOCK).length - 1, 1, `${name}/SKILL.md must carry the effort block once`);
+  }
+});
+
+test('the effort block sits where each skill sets its dispatch policy', () => {
+  const discovery = sectionBetween(skillHead('discovery'), '## Model Selection', null);
+  assert.ok(discovery.includes(`${EFFORT_BLOCK}\n\nThis flow dispatches **no reviewer subagent**`));
+  const inception = sectionBetween(skillHead('inception'), '## Children and dispatch policy', '## Harness capabilities');
+  assert.ok(inception.includes(`\`[ALLOWED_PATHS]\` |\n\n${EFFORT_BLOCK}`));
+  const security = sectionBetween(skillHead('security'), '## Standing rules', '## Procedure');
+  assert.ok(security.trimEnd().endsWith(EFFORT_BLOCK));
+  assert.match(security.replace(/\s+/g, ' '), /4\. Every dispatch sets `model: most-capable` explicitly[^|]*? sets the effort as below\./);
+});
+
+test('every prompt template with a tier sets the matching effort right after model:', () => {
+  const rising = `effort: ${TIER_EFFORT.standard}  # ${TIER_EFFORT['most-capable']} on most-capable`;
+  const standard = `effort: ${TIER_EFFORT.standard}`;
+  const top = `effort: ${TIER_EFFORT['most-capable']}`;
+  const templates = [
+    ['implement', 'implementer-prompt.md', '<tier>', "effort: <level>  # the tier's effort; none when the agent's own file sets one"],
+    ['implement', 'task-reviewer-prompt.md', 'standard', rising],
+    ['implement', 'final-review-prompt.md', 'standard', rising],
+    ['implement', 'security-review-prompt.md', 'most-capable', top],
+    ['discovery', 'explore-surface-prompt.md', 'standard', rising],
+    ['discovery', 'explore-inception-prompt.md', 'standard', standard],
+    ['inception', 'research-prompt.md', 'standard', standard],
+    ['inception', 'bootstrap-part-prompt.md', 'most-capable', top],
+    ['security', 'area-researcher-prompt.md', 'most-capable', top],
+    ['security', 'area-verifier-prompt.md', 'most-capable', top],
+  ];
+  for (const [name, file, tier, effortLine] of templates) {
+    const lines = readFileSync(join(skillsDir, name, file), 'utf8').split('\n');
+    const at = lines.findIndex((line) => line.startsWith('  model: '));
+    assert.ok(lines[at]?.startsWith(`  model: ${tier} `), `${name}/${file} must keep model: ${tier}`);
+    assert.equal(lines[at + 1], `  ${effortLine}`, `${name}/${file} must set the effort right after model:`);
+  }
+});
+
+test('loop prompt templates say the controller passes the tier effort on the command line', () => {
+  for (const file of ['loop-implementer-prompt.md', 'loop-final-review-prompt.md']) {
+    const text = readFileSync(join(skillsDir, 'loop-engineer', file), 'utf8');
+    assert.match(text, /^  model: \[MODEL_TIER\]  # .*the controller passes the tier's effort on the command line$/m, file);
+    assert.doesNotMatch(text, /^  effort:/m, file);
+  }
+});
+
+test('step files that ask for a tier at a launch name the effort too', () => {
+  const read = (name, file) => readFileSync(join(skillsDir, name, file), 'utf8').replace(/\s+/g, ' ');
+  const surface = read('discovery', 'surface-loop.md');
+  assert.match(surface, /`model: standard` explicitly \(the explorer's floor tier\) with `effort: medium`/);
+  assert.match(surface, /rising to `model: most-capable` with `effort: high`/);
+  assert.match(read('discovery', 'inception-source.md'), /`model: standard` and `effort: medium`/);
+  const audit = read('security', 'audit.md');
+  assert.equal(audit.match(/`model: most-capable` and `effort: high`/g)?.length, 2);
+  assert.match(read('implement', 'task-loop.md'), /design → most-capable, and pass that tier's effort \(Model Selection\)\./);
+  assert.match(read('implement', 'SKILL.md'), /rounds 4–5 at that tier and at its effort\./);
+});
+
+test('the skills that launch a runner say how to pass a named effort', () => {
+  const option = /When the user named an effort for the run, add `--effort <level>` \(`low`, `medium`, `high`, `xhigh` or `max`; Claude Code and Codex only\), and add it again on a resume\./;
+  for (const [name, file] of [['brainstorm', 'finish.md'], ['loop-engineer', 'controller.md']]) {
+    assert.match(readFileSync(join(skillsDir, name, file), 'utf8').replace(/\s+/g, ' '), option, `${name}/${file}`);
   }
 });
 
