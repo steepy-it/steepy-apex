@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.6.0 (2026-12-23)
+## v1.5.1 (2026-12-23)
 
 - The autopilot and Gear-4 runners now use the newest Sol and Luna that Codex lists, without a
   steepy-apex update: Luna for cheap tasks, Sol for standard and most-capable ones. So a new Sol
