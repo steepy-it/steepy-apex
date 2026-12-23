@@ -21,6 +21,7 @@ import {
   CLAUDE_ALLOWED_TOOLS, CODEX_MODEL_MAPPING_SOURCE, headlessCommand,
 } from '../adapters/headless.mjs';
 import { sessionStoreDescriptor } from '../adapters/session-store.mjs';
+import { captureWarnings, createOpencodeHost, modelRef } from './support/opencode-host.mjs';
 import { stepFiles } from './support/skills.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -159,102 +160,117 @@ test("hooks/hooks.json (Claude packaging) stays untouched by the Codex packaging
 });
 
 // ---------------------------------------------------------------------------
-// T7 — OpenCode adapter (adapters/opencode/steepy-apex.js).
+// T7 — OpenCode adapter (adapters/opencode/steepy-apex.js), OpenCode 2 plugin API.
 //
-// The adapter is unit-tested in-process (no OpenCode runtime): its plugin
-// function returns hooks, and each hook is a pure mutation of the config /
-// message objects the host would hand it. The surface standard's core rule is
-// fail-open — every optional host API is behind a capability check and the
-// module no-ops safely on a stub or frozen context.
+// The adapter is unit-tested in-process (no OpenCode runtime) against the stub
+// host in tests/support/opencode-host.mjs: `setup(ctx)` registers transforms and
+// hooks, and the stub replays them the way the real host does. The surface
+// standard's core rule is fail-open — every optional host API is behind a
+// capability check and the module no-ops safely on a stub or empty context.
 // ---------------------------------------------------------------------------
 describe('opencode adapter (adapters/opencode/steepy-apex.js)', () => {
   const modulePath = join(root, 'adapters', 'opencode', 'steepy-apex.js');
   const skillsDir = join(root, 'skills');
   const bootstrapMarker = 'steepy-apex:bootstrap';
-  const transformHook = 'experimental.chat.messages.transform';
   const skillNames = [
     'inception', 'init', 'check', 'new-surface', 'discovery', 'brainstorm',
     'plan', 'implement', 'review', 'loop-engineer', 'security',
   ];
 
-  let mod;
+  let plugin;
   before(async () => {
-    mod = await import(pathToFileURL(modulePath));
+    plugin = (await import(pathToFileURL(modulePath))).default;
   });
 
-  it('imports cleanly and exports SteepyApex as an async function', () => {
-    assert.equal(typeof mod.SteepyApex, 'function');
-    assert.equal(mod.SteepyApex.constructor.name, 'AsyncFunction');
+  async function startedHost(options) {
+    const host = createOpencodeHost(options);
+    await plugin.setup(host.ctx);
+    return host;
+  }
+
+  const userRequest = (content, extra = {}) => ({
+    sessionID: 'ses_1',
+    model: { providerID: 'local', id: 'm' },
+    system: [],
+    messages: [{ role: 'user', content }],
+    ...extra,
   });
 
-  it('returns config + message-transform hooks from a stub context', async () => {
-    const hooks = await mod.SteepyApex({ directory: root, project: {}, client: {} });
-    assert.equal(typeof hooks.config, 'function');
-    assert.equal(typeof hooks[transformHook], 'function');
+  it('imports cleanly and default-exports a V2 plugin: a stable id and an async setup', async () => {
+    const mod = await import(pathToFileURL(modulePath));
+    assert.deepEqual(Object.keys(mod), ['default'], 'the plugin object is the only export');
+    assert.equal(plugin.id, 'steepy-apex');
+    assert.equal(plugin.setup.constructor.name, 'AsyncFunction');
   });
 
-  it('config hook pushes the resolved skills/ dir (absolute, on disk, this repo)', async () => {
-    const hooks = await mod.SteepyApex({});
-    const config = {};
-    await hooks.config(config);
-
-    assert.ok(Array.isArray(config.skills?.paths), 'config.skills.paths must be an array');
-    assert.ok(config.skills.paths.includes(skillsDir), 'skills dir must be registered');
-    const pushed = config.skills.paths.find((p) => p === skillsDir);
-    assert.ok(isAbsolute(pushed), 'registered skills path must be absolute');
-    assert.ok(existsSync(pushed), 'registered skills path must exist on disk');
-    assert.ok(statSync(pushed).isDirectory(), 'registered skills path must be a directory');
-    assert.equal(pushed, skillsDir, "registered skills path must point at this repo's skills/");
-  });
-
-  it('config hook is idempotent — a second call does not duplicate the skills path', async () => {
-    const hooks = await mod.SteepyApex({});
-    const config = {};
-    await hooks.config(config);
-    await hooks.config(config);
-    const hits = config.skills.paths.filter((p) => p === skillsDir);
-    assert.equal(hits.length, 1);
-  });
-
-  it('config hook registers eleven steepy-apex-<skill> commands with $ARGUMENTS when the host exposes a command map', async () => {
-    const hooks = await mod.SteepyApex({});
-    const config = { command: {} };
-    await hooks.config(config);
-
-    for (const name of skillNames) {
-      const key = `steepy-apex-${name}`;
-      assert.ok(config.command[key], `command ${key} must be registered`);
-      assert.equal(typeof config.command[key].template, 'string');
-      assert.match(config.command[key].template, /\$ARGUMENTS/, `${key} template must pass $ARGUMENTS through`);
-      assert.match(config.command[key].template, new RegExp(name.replace(/[-]/g, '\\-')), `${key} template must name the ${name} skill`);
+  it('registers skills, commands, agents and the three hooks on a full host', async () => {
+    const host = await startedHost({ directory: root });
+    assert.equal(Object.keys(host.skills).length, skillNames.length);
+    assert.equal(Object.keys(host.commands).length, skillNames.length);
+    for (const name of ['session.prompt', 'session.context', 'tool.execute.before']) {
+      assert.equal(typeof host.hook(name), 'function', `${name} must be hooked`);
     }
-    assert.equal(Object.keys(config.command).length, skillNames.length, 'exactly eleven commands');
   });
 
-  it('config hook does not overwrite an existing same-named command', async () => {
-    const hooks = await mod.SteepyApex({});
-    const config = { command: { 'steepy-apex-init': { template: 'CUSTOM $ARGUMENTS' } } };
-    await hooks.config(config);
-    assert.equal(config.command['steepy-apex-init'].template, 'CUSTOM $ARGUMENTS', 'existing command preserved');
-    assert.ok(config.command['steepy-apex-review'], 'other commands still registered');
+  it('registers every canonical skill with its SKILL.md path, description and body', async () => {
+    const { skills } = await startedHost();
+    assert.deepEqual(Object.keys(skills).sort(), [...skillNames].sort());
+    for (const name of skillNames) {
+      const skill = skills[name];
+      const path = join(skillsDir, name, 'SKILL.md');
+      const raw = readFileSync(path, 'utf8');
+      assert.equal(skill.name, name);
+      assert.equal(skill.path, path, 'the path lets the host resolve files the skill refers to');
+      assert.ok(isAbsolute(skill.path) && existsSync(skill.path));
+      assert.ok(skill.description.length > 40, `${name} needs its trigger description`);
+      assert.doesNotMatch(skill.description, /^['">|]/, `${name} description must be unquoted`);
+      assert.ok(raw.includes(skill.description.slice(0, 40)), `${name} description comes from its file`);
+      assert.ok(skill.content.length > 0 && raw.trimEnd().endsWith(skill.content), `${name} body is the file body`);
+      assert.doesNotMatch(skill.content, /^---/, 'frontmatter is not part of the content');
+    }
   });
 
-  it('config hook fails open on a frozen config — no throw, no partial state', async () => {
-    const hooks = await mod.SteepyApex({});
-    const frozen = Object.freeze({});
-    await assert.doesNotReject(async () => hooks.config(frozen));
-    assert.deepEqual(Object.keys(frozen), [], 'frozen config must be left untouched');
+  it('keeps a skill the host already has under the same id', async () => {
+    const own = { id: 'review', name: 'review', description: 'mine', content: 'mine', path: '/mine' };
+    const { skills } = await startedHost({ skills: { review: own } });
+    assert.deepEqual(skills.review, own);
+    assert.ok(skills.check, 'the other skills still register');
   });
 
-  it('message-transform hook injects the marker-guarded bootstrap block exactly once', async () => {
-    const hooks = await mod.SteepyApex({});
-    const transform = hooks[transformHook];
-    const output = {
-      messages: [{ info: { role: 'user' }, parts: [{ type: 'text', text: 'first task' }] }],
-    };
+  it('replaying the skill transform does not duplicate or change the entries', async () => {
+    const host = await startedHost();
+    const first = structuredClone(host.skills);
+    await host.ctx.skill.reload();
+    assert.deepEqual(host.skills, first);
+  });
 
-    await transform({}, output);
-    const parts = output.messages[0].parts;
+  it('registers eleven steepy-apex-<skill> commands that ask for the skill and pass arguments through', async () => {
+    const host = await startedHost();
+    assert.deepEqual(
+      Object.keys(host.commands).sort(),
+      skillNames.map((name) => `steepy-apex-${name}`).sort(),
+      'exactly eleven commands',
+    );
+    for (const name of skillNames) {
+      const command = host.commands[`steepy-apex-${name}`];
+      assert.ok(command.description.includes(name));
+      const files = [{ uri: 'file:///notes.md' }];
+      await command.execute({ sessionID: 'ses_1', prompt: { text: 'ARG one two', files }, delivery: 'queue' });
+      const sent = host.prompts.at(-1);
+      assert.equal(sent.sessionID, 'ses_1');
+      assert.equal(sent.delivery, 'queue');
+      assert.equal(sent.files, files, 'attachments travel with the prompt');
+      assert.ok(sent.text.includes(`\`${name}\` skill`), `the prompt must name the ${name} skill`);
+      assert.ok(sent.text.endsWith('Arguments: ARG one two'));
+    }
+  });
+
+  it('context hook injects the marker-guarded bootstrap block exactly once', async () => {
+    const host = await startedHost();
+    const request = userRequest([{ type: 'text', text: 'first task' }]);
+
+    await host.fire('session.context', request);
+    const parts = request.messages[0].content;
     assert.equal(parts.length, 2, 'a bootstrap part is prepended');
     assert.equal(parts[0].type, 'text');
     assert.match(parts[0].text, new RegExp(bootstrapMarker), 'block carries the marker');
@@ -266,11 +282,18 @@ describe('opencode adapter (adapters/opencode/steepy-apex.js)', () => {
     assert.match(parts[0].text, /inline[\s\S]*standard/i, 'missing bootstrap declares inline-standard degradation');
     assert.doesNotMatch(parts[0].text, /steepy-apex-bootstrap/, 'bootstrap name is never hardcoded');
     assert.match(parts[0].text, /steepy-apex-/, 'block names the steepy-apex-<skill> commands');
+    assert.match(parts[0].text, /Subagent dispatch \(D1\): available natively[\s\S]*?`subagent`\s+tool/, 'D1 names the V2 tool');
     assert.match(
       parts[0].text,
-      /Per-dispatch tier choice \(D2\): available with a pinned provider/,
-      'block records the D2 pinned-provider mechanism',
+      /always run in the background:[\s\S]*?end your turn[\s\S]*?<background-result>/,
+      'D1 says how a background result comes back',
     );
+    assert.match(
+      parts[0].text,
+      /Per-dispatch tier choice \(D2\): available when the session model comes from a mapped/,
+      'block records the D2 session-provider mechanism',
+    );
+    assert.match(parts[0].text, /anthropic, [\s\S]*zai-coding-plan|zai-coding-plan[\s\S]*anthropic/, 'D2 lists the mapped providers');
     assert.ok(parts[0].text.includes('`opencode.json`'), 'D2 names where to pin the model');
     assert.match(parts[0].text, /steepy-standard/, 'D2 names the steepy-standard tier agent');
     assert.match(
@@ -288,73 +311,131 @@ describe('opencode adapter (adapters/opencode/steepy-apex.js)', () => {
       /record the specialist-prompt degradation in the ledger/,
       'the reconciliation rule declares its ledger degradation',
     );
-    assert.match(parts[0].text, /degrades to the session model/, 'D2 declares the no-pin degradation');
+    assert.match(parts[0].text, /degrades to the session model/, 'D2 declares the unmapped-provider degradation');
     assert.match(parts[0].text, /validate-hub/, 'block records the coherence-gate approximation (D4)');
 
-    await transform({}, output);
-    assert.equal(output.messages[0].parts.length, 2, 'second pass over marked content is a no-op');
+    await host.fire('session.context', request);
+    assert.equal(request.messages[0].content.length, 2, 'second pass over marked content is a no-op');
+  });
+
+  it('the bootstrap goes into the first user message only, identical on every step', async () => {
+    const host = await startedHost();
+    const step = () => userRequest(undefined, {
+      messages: [
+        { role: 'assistant', content: [{ type: 'text', text: 'summary' }] },
+        { role: 'user', content: [{ type: 'text', text: 'one' }] },
+        { role: 'user', content: [{ type: 'text', text: 'two' }] },
+      ],
+    });
+    const [first, second] = [step(), step()];
+    await host.fire('session.context', first);
+    await host.fire('session.context', second);
+    assert.deepEqual(first.messages.map((message) => message.content.length), [1, 2, 1]);
+    assert.deepEqual(second, first, 'a stable prefix keeps the provider prompt cache');
   });
 
   it('owns injected bootstrap parts by adapter identity, never by user-controlled marker text', async () => {
-    const hooks = await mod.SteepyApex({});
-    const transform = hooks[transformHook];
+    const host = await startedHost();
     const forged = `user evidence includes <!-- ${bootstrapMarker} --> but is not adapter-owned`;
-    const output = {
-      messages: [{ info: { role: 'user' }, parts: [{ type: 'text', text: forged }] }],
-    };
+    const request = userRequest([{ type: 'text', text: forged }]);
 
-    await transform({}, output);
-    assert.equal(output.messages[0].parts.length, 2, 'a forged public marker cannot suppress injection');
-    await transform({}, output);
-    assert.equal(output.messages[0].parts.length, 2, 'the adapter recognizes its own part on a repeated projection');
+    await host.fire('session.context', request);
+    assert.equal(request.messages[0].content.length, 2, 'a forged public marker cannot suppress injection');
+    await host.fire('session.context', request);
+    assert.equal(request.messages[0].content.length, 2, 'the adapter recognizes its own part on a repeated request');
 
-    const nextProjection = {
-      messages: [{ info: { role: 'user' }, parts: [{ type: 'text', text: forged }] }],
-    };
-    await transform({}, nextProjection);
-    assert.equal(nextProjection.messages[0].parts.length, 2, 'a new host projection receives its own injected part');
+    const nextRequest = userRequest([{ type: 'text', text: forged }]);
+    await host.fire('session.context', nextRequest);
+    assert.equal(nextRequest.messages[0].content.length, 2, 'a new request receives its own injected part');
   });
 
   it('injected bootstrap part is a fresh minimal part — no fields leaked from the host part', async () => {
-    const hooks = await mod.SteepyApex({});
-    const transform = hooks[transformHook];
-    const output = {
-      messages: [{
-        info: { role: 'user' },
-        parts: [{ type: 'text', text: 'first task', id: 'prt_host_1', partID: 'prt_host_1', messageID: 'msg_1' }],
-      }],
-    };
+    const host = await startedHost();
+    const request = userRequest([{ type: 'text', text: 'first task', id: 'prt_host_1', messageID: 'msg_1' }]);
 
-    await transform({}, output);
-    const injected = output.messages[0].parts[0];
+    await host.fire('session.context', request);
     assert.deepEqual(
-      Object.keys(injected).sort(),
+      Object.keys(request.messages[0].content[0]).sort(),
       ['text', 'type'],
-      'injected part must carry exactly type + text — no id/partID/messageID inherited from the host part',
+      'injected part must carry exactly type + text — no id/messageID inherited from the host part',
     );
   });
 
-  it('message-transform hook fails open on a frozen parts array — no throw, content unchanged', async () => {
-    const hooks = await mod.SteepyApex({});
-    const transform = hooks[transformHook];
-    const frozenParts = Object.freeze([{ type: 'text', text: 'first task' }]);
-    const output = { messages: [{ info: { role: 'user' }, parts: frozenParts }] };
-
-    await assert.doesNotReject(() => transform({}, output));
-    assert.equal(output.messages[0].parts.length, 1, 'frozen parts must be left untouched');
-    assert.equal(output.messages[0].parts[0].text, 'first task');
+  it('falls back to the system prompt when no user message can take the block', async () => {
+    const host = await startedHost();
+    const readOnly = userRequest(undefined, {
+      messages: [Object.freeze({ role: 'user', content: Object.freeze([{ type: 'text', text: 'first task' }]) })],
+    });
+    for (const request of [readOnly, userRequest('plain string'), userRequest(undefined, { messages: [] })]) {
+      const before = structuredClone(request.messages);
+      await host.fire('session.context', request);
+      await host.fire('session.context', request);
+      assert.deepEqual(request.messages, before, 'the messages must be left untouched');
+      assert.equal(request.system.length, 1, 'the block is added to the system prompt once');
+      assert.match(request.system[0].text, new RegExp(bootstrapMarker));
+    }
   });
 
-  it('every returned hook is exception-safe with the emptiest plausible arguments', async () => {
-    const hooks = await mod.SteepyApex();
-    await assert.doesNotReject(() => hooks.config({}));
-    await assert.doesNotReject(() => hooks.config(Object.freeze({})));
-    await assert.doesNotReject(() => hooks.config(undefined));
-    const transform = hooks[transformHook];
-    await assert.doesNotReject(() => transform({}, undefined));
-    await assert.doesNotReject(() => transform({}, {}));
-    await assert.doesNotReject(() => transform({}, { messages: [] }));
-    await assert.doesNotReject(() => transform(undefined, { messages: [{ info: { role: 'assistant' }, parts: [] }] }));
+  it('context hook fails open when nothing in the request is writable', async () => {
+    const host = await startedHost();
+    const request = Object.freeze({
+      sessionID: 'ses_1',
+      system: Object.freeze([]),
+      messages: Object.freeze([Object.freeze({ role: 'user', content: Object.freeze([]) })]),
+    });
+    await assert.doesNotReject(() => host.fire('session.context', request));
+    assert.equal(request.messages[0].content.length, 0);
+    assert.equal(request.system.length, 0);
+  });
+
+  it('setup survives an empty, partial or hostile host context', async () => {
+    const boom = () => { throw new Error('host API broke'); };
+    const { stdout } = await captureWarnings(async () => {
+      await assert.doesNotReject(() => plugin.setup());
+      await assert.doesNotReject(() => plugin.setup({}));
+      await assert.doesNotReject(() => plugin.setup({ agent: {}, skill: null, session: { hook: 'no' } }));
+      await assert.doesNotReject(() => plugin.setup({
+        agent: { transform: boom }, skill: { transform: boom }, command: { transform: boom },
+        session: { hook: boom }, tool: { hook: boom },
+      }));
+      await assert.doesNotReject(() => plugin.setup({ skill: { transform: async () => boom() } }));
+    });
+    assert.deepEqual(stdout, [], 'stdout belongs to the host');
+  });
+
+  it('one missing or failing host API does not stop the others', async () => {
+    const { value: host, warnings } = await captureWarnings(() => startedHost({
+      overrides: { command: { async transform() { throw new Error('host API broke'); } }, tool: undefined },
+    }));
+    assert.equal(Object.keys(host.skills).length, skillNames.length);
+    assert.equal(typeof host.hook('session.context'), 'function');
+    assert.equal(warnings.length, 1, 'a rejected registration is reported, a missing API is silent');
+    assert.match(warnings[0], /^steepy-apex: .*command.*host-registration-failed$/);
+  });
+
+  it('every registered hook is exception-safe with the emptiest plausible arguments', async () => {
+    const host = createOpencodeHost({ overrides: { model: undefined } });
+    host.ctx.session.get = async () => { throw new Error('no such session'); };
+    await captureWarnings(async () => {
+      await plugin.setup(host.ctx);
+      for (const name of ['session.prompt', 'session.context', 'tool.execute.before']) {
+        for (const event of [undefined, {}, { sessionID: 'ses_1' }, { messages: [] }, { tool: 'subagent' }]) {
+          await assert.doesNotReject(async () => host.hook(name)(event), `${name} must never reject`);
+        }
+      }
+    });
+  });
+
+  it('transform callbacks never throw into the host, which would disable the plugin', async () => {
+    const callbacks = [];
+    const domain = { async transform(callback) { callbacks.push(callback); }, async reload() {} };
+    await plugin.setup({ agent: domain, skill: domain, command: domain });
+    assert.equal(callbacks.length, 3);
+    await captureWarnings(async () => {
+      for (const callback of callbacks) {
+        for (const editor of [undefined, {}, Object.freeze({})]) assert.doesNotThrow(() => callback(editor));
+      }
+    });
   });
 
   it('package.json main/exports resolve to the plugin module file', () => {
@@ -376,13 +457,13 @@ describe('opencode adapter (adapters/opencode/steepy-apex.js)', () => {
 // Task 2 — OpenCode adapter D2 agent registration
 // (adapters/opencode/steepy-apex.js × adapters/model-mappings.mjs).
 //
-// The config hook registers dispatchable subagents when the session model is a
-// pinned provider/model id: the tier trio (steepy-cheap / steepy-standard /
+// The agent transform registers dispatchable subagents when the session runs on
+// a mapped provider: the tier trio (steepy-cheap / steepy-standard /
 // steepy-most-capable) with the provider's concrete ids, plus (further below)
 // the project hub's surface agents from <project>/.opencode/agents/*.md —
-// only when <project>/.apex exists. Everything fails open: a stub, frozen, or
-// unpinned host config never throws and never leaves a partial trio. Fixtures
-// are hermetic mkdtemp projects, never the repo itself.
+// only when <project>/.apex exists. Everything fails open: a stub or read-only
+// registry never throws and never leaves a partial trio. Fixtures are hermetic
+// mkdtemp projects, never the repo itself.
 // ---------------------------------------------------------------------------
 describe('opencode adapter agent registration (D2 tier dispatch)', () => {
   const modulePath = join(root, 'adapters', 'opencode', 'steepy-apex.js');
@@ -393,10 +474,19 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     'steepy-most-capable': 'zai-coding-plan/glm-5.3',
   };
 
-  let mod;
+  let plugin;
   before(async () => {
-    mod = await import(pathToFileURL(modulePath));
+    plugin = (await import(pathToFileURL(modulePath))).default;
   });
+
+  // Loads the plugin on a stub host and sends a first prompt in `ses_1`; `model`
+  // is the host's default model, so `host.agents` is what that session can use.
+  async function openProject({ model, ...options } = {}) {
+    const host = createOpencodeHost({ defaultModel: model && modelRef(model), ...options });
+    await plugin.setup(host.ctx);
+    await host.fire('session.prompt', { sessionID: 'ses_1' });
+    return host;
+  }
 
   function tempProject(suffix) {
     return realpathSync(mkdtempSync(join(tmpdir(), `steepy-opencode-${suffix}-`)));
@@ -415,25 +505,23 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
   it('a mapped session-model pin registers the tier trio with concrete models, mode subagent', async () => {
     const dir = tempProject('trio');
     try {
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
+      const { agents } = await openProject({ directory: dir, model: pin });
 
       for (const [name, model] of Object.entries(tierAgentIds)) {
         const tier = name.slice('steepy-'.length);
-        const entry = config.agent?.[name];
-        assert.ok(entry, `${name} must be registered into config.agent`);
+        const entry = agents[name];
+        assert.ok(entry, `${name} must be registered`);
         assert.equal(entry.mode, 'subagent', `${name} must be a subagent`);
-        assert.equal(entry.model, model, `${name} must carry the provider's concrete ${tier} id`);
+        assert.deepEqual(entry.model, modelRef(model), `${name} must carry the provider's concrete ${tier} id`);
         assert.equal(
-          entry.prompt,
+          entry.system,
           `steepy-apex dispatched specialist at tier ${tier}; follow the brief`,
           `${name} prompt names its tier`,
         );
         assert.equal(typeof entry.description, 'string', `${name} must carry a description`);
         assert.ok(entry.description.length > 0, `${name} description must be non-empty`);
       }
-      assert.equal(Object.keys(config.agent).length, 3, 'exactly the trio registers in an empty project');
+      assert.equal(Object.keys(agents).length, 3, 'exactly the trio registers in an empty project');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -442,10 +530,8 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
   it('no model key → no tier entries, no throw', async () => {
     const dir = tempProject('nomodel');
     try {
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = {};
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.equal(config.agent, undefined, 'nothing tier-related registers without a model pin');
+      const { agents } = await openProject({ directory: dir });
+      assert.deepEqual(agents, {}, 'nothing tier-related registers without a model');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -454,35 +540,43 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
   it("model: 'unknown/foo' → no tier entries, no throw", async () => {
     const dir = tempProject('unknown');
     try {
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: 'unknown/foo' };
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.equal(config.agent, undefined, 'an unmapped provider prefix registers nothing tier-related');
+      const { agents } = await openProject({ directory: dir, model: 'unknown/foo' });
+      assert.deepEqual(agents, {}, 'an unmapped provider registers nothing tier-related');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('a frozen config with a pin → no throw, no partial trio', async () => {
+  it('an agent editor without update → no throw, no partial trio', async () => {
     const dir = tempProject('frozen');
     try {
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const frozen = Object.freeze({ model: pin });
-      await assert.doesNotReject(() => hooks.config(frozen));
-      assert.deepEqual(Object.keys(frozen), ['model'], 'frozen config must be left untouched');
+      const host = createOpencodeHost({ directory: dir, defaultModel: modelRef(pin) });
+      const { transform } = host.ctx.agent;
+      host.ctx.agent.transform = (callback) => transform((editor) => callback(Object.freeze({ get: editor.get })));
+      await captureWarnings(async () => {
+        await assert.doesNotReject(() => plugin.setup(host.ctx));
+        await assert.doesNotReject(() => host.fire('session.prompt', { sessionID: 'ses_1' }));
+      });
+      assert.deepEqual(host.agents, {}, 'nothing registers without an update API');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
-  it('a frozen agent map → no throw, no partial trio', async () => {
+  it('a read-only agent registry → no throw, no partial trio', async () => {
     const dir = tempProject('frozenmap');
     try {
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const agent = Object.freeze({});
-      const config = { model: pin, agent };
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.deepEqual(Object.keys(agent), [], 'a frozen agent map stays empty — no partial trio');
+      const host = createOpencodeHost({ directory: dir, defaultModel: modelRef(pin) });
+      const { transform } = host.ctx.agent;
+      host.ctx.agent.transform = (callback) => transform((editor) => callback({
+        ...editor, update() { throw new TypeError('registry is read-only'); },
+      }));
+      const { warnings } = await captureWarnings(async () => {
+        await assert.doesNotReject(() => plugin.setup(host.ctx));
+        await assert.doesNotReject(() => host.fire('session.prompt', { sessionID: 'ses_1' }));
+      });
+      assert.deepEqual(host.agents, {}, 'a read-only registry stays empty — no partial trio');
+      assert.equal(warnings.length, 1, 'the failure is reported once');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -491,19 +585,15 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
   it('an existing steepy-standard entry is never overwritten', async () => {
     const dir = tempProject('keep');
     try {
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = {
-        model: pin,
-        agent: { 'steepy-standard': { mode: 'primary', model: 'custom/x' } },
-      };
-      await hooks.config(config);
+      const own = { mode: 'primary', model: modelRef('custom/x') };
+      const { agents } = await openProject({ directory: dir, model: pin, agents: { 'steepy-standard': own } });
       assert.deepEqual(
-        config.agent['steepy-standard'],
-        { mode: 'primary', model: 'custom/x' },
+        agents['steepy-standard'],
+        own,
         'an existing same-named agent entry is preserved',
       );
-      assert.ok(config.agent['steepy-cheap'], 'the other trio entries still register');
-      assert.ok(config.agent['steepy-most-capable'], 'the other trio entries still register');
+      assert.ok(agents['steepy-cheap'], 'the other trio entries still register');
+      assert.ok(agents['steepy-most-capable'], 'the other trio entries still register');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -516,16 +606,14 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     try {
       mkdirSync(join(dir, '.apex'), { recursive: true });
       writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'You specialize in adapters work for `adapters`.');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
+      const { agents } = await openProject({ directory: dir, model: pin });
 
-      const entry = config.agent?.['adapters-agent'];
+      const entry = agents['adapters-agent'];
       assert.ok(entry, 'the hub agent registers under its native filename');
       assert.equal(entry.mode, 'subagent');
-      assert.equal(entry.model, 'zai-coding-plan/glm-5.3-highspeed', 'sonnet maps to the provider standard-tier id');
-      assert.equal(entry.prompt, 'You specialize in adapters work for `adapters`.', 'the file body is the prompt');
-      assert.equal(Object.keys(config.agent).length, 4, 'trio + the one hub agent');
+      assert.deepEqual(entry.model, modelRef('zai-coding-plan/glm-5.3-highspeed'), 'sonnet maps to the provider standard-tier id');
+      assert.equal(entry.system, 'You specialize in adapters work for `adapters`.', 'the file body is the prompt');
+      assert.equal(Object.keys(agents).length, 4, 'trio + the one hub agent');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -542,11 +630,9 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'description: Native adapters specialist\nmode: subagent\nmodel: sonnet',
         'Native prompt.',
       );
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(config.agent?.['adapters-agent']?.prompt, 'Native prompt.');
-      assert.equal(config.agent?.['adapters-agent']?.model, 'zai-coding-plan/glm-5.3-highspeed');
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.equal(agents['adapters-agent']?.system, 'Native prompt.');
+      assert.deepEqual(agents['adapters-agent']?.model, modelRef('zai-coding-plan/glm-5.3-highspeed'));
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -559,11 +645,9 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
       writeAgentFile(dir, 'adapters-agent.md', 'name: adapters-agent\nmodel: sonnet', 'Claude prompt.');
       mkdirSync(join(dir, '.opencode', 'agents'), { recursive: true });
       writeFileSync(join(dir, '.opencode', 'agents', 'adapters-agent.md'), 'invalid native agent');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(config.agent?.['adapters-agent'], undefined, 'invalid native layout must not select Claude');
-      assert.equal(Object.keys(config.agent).length, 3, 'only the tier trio remains');
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.equal(agents['adapters-agent'], undefined, 'invalid native layout must not select Claude');
+      assert.equal(Object.keys(agents).length, 3, 'only the tier trio remains');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -589,10 +673,8 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
           join(dir, '.opencode', 'agents'),
           'dir',
         );
-        const hooks = await mod.SteepyApex({ directory: dir });
-        const config = { model: pin };
-        await hooks.config(config);
-        assert.equal(config.agent?.['adapters-agent'], undefined, 'unsafe native namespace must select neither native nor Claude');
+        const { agents } = await openProject({ directory: dir, model: pin });
+        assert.equal(agents['adapters-agent'], undefined, 'unsafe native namespace must select neither native nor Claude');
       } finally {
         rmSync(dir, { recursive: true, force: true });
         rmSync(external, { recursive: true, force: true });
@@ -619,18 +701,12 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'Claude external prompt.',
       );
       symlinkSync(targetRoot, join(lexicalRoot, 'alias'), 'dir');
-      const logs = [];
-      const hooks = await mod.SteepyApex({
-        directory: join(lexicalRoot, 'alias', 'project'),
-        client: { app: { log(entry) { logs.push(entry); } } },
-      });
-      const config = { model: pin };
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.equal(config.agent?.['native-agent'], undefined, 'native discovery cannot cross a project-path symlink');
-      assert.equal(config.agent?.['claude-agent'], undefined, 'an unsafe project ancestor never selects Claude fallback');
-      assert.equal(logs.length, 1, 'one bounded fail-open warning identifies the unsafe ancestor');
-      assert.match(logs[0].body?.message ?? '', /unsafe-directory-ancestor/);
-      assert.ok(logs[0].body.message.length <= 256);
+      const { value: { agents }, warnings } = await captureWarnings(() => openProject({ directory: join(lexicalRoot, 'alias', 'project'), model: pin }));
+      assert.equal(agents['native-agent'], undefined, 'native discovery cannot cross a project-path symlink');
+      assert.equal(agents['claude-agent'], undefined, 'an unsafe project ancestor never selects Claude fallback');
+      assert.equal(warnings.length, 1, 'one bounded fail-open warning identifies the unsafe ancestor');
+      assert.match(warnings[0], /unsafe-directory-ancestor/);
+      assert.ok(warnings[0].length <= 256);
     } finally {
       rmSync(lexicalRoot, { recursive: true, force: true });
       rmSync(targetRoot, { recursive: true, force: true });
@@ -666,18 +742,12 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'the raw OS path reaches the physical project, not the lexical alternate',
       );
 
-      const logs = [];
-      const hooks = await mod.SteepyApex({
-        directory: supplied,
-        client: { app: { log(entry) { logs.push(entry); } } },
-      });
-      const config = {};
-      await assert.doesNotReject(() => hooks.config(config));
+      const { value: { agents }, warnings } = await captureWarnings(() => openProject({ directory: supplied }));
 
-      assert.equal(config.agent?.probe, undefined, 'unsafe parent traversal selects neither native project');
-      assert.equal(logs.length, 1, 'the rejected supplied path emits one fail-open warning');
-      assert.match(logs[0].body?.message ?? '', /unsafe-parent-traversal/);
-      assert.ok(logs[0].body.message.length <= 256);
+      assert.equal(agents.probe, undefined, 'unsafe parent traversal selects neither native project');
+      assert.equal(warnings.length, 1, 'the rejected supplied path emits one fail-open warning');
+      assert.match(warnings[0], /unsafe-parent-traversal/);
+      assert.ok(warnings[0].length <= 256);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -712,18 +782,12 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'the raw OS path reaches the physical Claude project, not the lexical alternate',
       );
 
-      const logs = [];
-      const hooks = await mod.SteepyApex({
-        directory: supplied,
-        client: { app: { log(entry) { logs.push(entry); } } },
-      });
-      const config = {};
-      await assert.doesNotReject(() => hooks.config(config));
+      const { value: { agents }, warnings } = await captureWarnings(() => openProject({ directory: supplied }));
 
-      assert.equal(config.agent?.probe, undefined, 'unsafe parent traversal never selects Claude fallback');
-      assert.equal(logs.length, 1, 'the rejected supplied path emits one fail-open warning');
-      assert.match(logs[0].body?.message ?? '', /unsafe-parent-traversal/);
-      assert.ok(logs[0].body.message.length <= 256);
+      assert.equal(agents.probe, undefined, 'unsafe parent traversal never selects Claude fallback');
+      assert.equal(warnings.length, 1, 'the rejected supplied path emits one fail-open warning');
+      assert.match(warnings[0], /unsafe-parent-traversal/);
+      assert.ok(warnings[0].length <= 256);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -742,22 +806,16 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
       );
       writeFileSync(join(fixture, 'not-a-directory'), 'ordinary file');
       const supplied = `${join(fixture, 'not-a-directory')}${pathSep}..${pathSep}project`;
-      const logs = [];
-      const hooks = await mod.SteepyApex({
-        directory: supplied,
-        client: { app: { log(entry) { logs.push(entry); } } },
-      });
-      const config = {};
-      await assert.doesNotReject(() => hooks.config(config));
+      const { value: { agents }, warnings } = await captureWarnings(() => openProject({ directory: supplied }));
 
       assert.equal(
-        config.agent?.['canceled-component'],
+        agents['canceled-component'],
         undefined,
         'normalization cannot erase a canceled non-directory component and admit the project',
       );
-      assert.equal(logs.length, 1);
-      assert.match(logs[0].body?.message ?? '', /unsafe-parent-traversal/);
-      assert.ok(logs[0].body.message.length <= 256);
+      assert.equal(warnings.length, 1);
+      assert.match(warnings[0], /unsafe-parent-traversal/);
+      assert.ok(warnings[0].length <= 256);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -778,10 +836,8 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
       assert.equal(isAbsolute(relativeProject), false);
       assert.equal(relativeProject.split(pathSep).includes('..'), false);
 
-      const hooks = await mod.SteepyApex({ directory: relativeProject });
-      const config = {};
-      await hooks.config(config);
-      assert.equal(config.agent?.['relative-agent']?.prompt, 'SAFE RELATIVE PROJECT');
+      const { agents } = await openProject({ directory: relativeProject });
+      assert.equal(agents['relative-agent']?.system, 'SAFE RELATIVE PROJECT');
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
@@ -811,13 +867,11 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'OUTSIDE HOST PROJECT NATIVE',
       );
 
-      const hooks = await mod.SteepyApex({ directory: actualProject });
-      const config = { model: pin };
-      await hooks.config(config);
+      const { agents } = await openProject({ directory: actualProject, model: pin });
 
-      assert.equal(config.agent?.['actual-native']?.prompt, 'ACTUAL HOST PROJECT NATIVE');
+      assert.equal(agents['actual-native']?.system, 'ACTUAL HOST PROJECT NATIVE');
       assert.equal(
-        config.agent?.['external-agent'],
+        agents['external-agent'],
         undefined,
         'a POSIX backslash component must not be expanded into an alternate project tree',
       );
@@ -850,13 +904,11 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'OUTSIDE HOST PROJECT NATIVE',
       );
 
-      const hooks = await mod.SteepyApex({ directory: actualProject });
-      const config = { model: pin };
-      await hooks.config(config);
+      const { agents } = await openProject({ directory: actualProject, model: pin });
 
-      assert.equal(config.agent?.['actual-claude-agent'], undefined);
+      assert.equal(agents['actual-claude-agent'], undefined);
       assert.equal(
-        config.agent?.['external-agent'],
+        agents['external-agent'],
         undefined,
         'native absence in the real project must not redirect fallback through an alternate tree',
       );
@@ -880,12 +932,10 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         Buffer.alloc((1024 * 1024) + 1, 0x61),
       );
 
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(config.agent?.['valid-agent']?.prompt, 'Valid prompt.');
-      assert.equal(config.agent?.['linked-agent'], undefined, 'agent-file symlinks are never read');
-      assert.equal(config.agent?.['oversized-agent'], undefined, 'oversized descriptors are never read');
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.equal(agents['valid-agent']?.system, 'Valid prompt.');
+      assert.equal(agents['linked-agent'], undefined, 'agent-file symlinks are never read');
+      assert.equal(agents['oversized-agent'], undefined, 'oversized descriptors are never read');
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(external, { recursive: true, force: true });
@@ -906,11 +956,11 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
       const made = spawnSync('mkfifo', [fifo], { encoding: 'utf8' });
       assert.equal(made.status, 0, made.stderr);
       const script = [
-        `import { SteepyApex } from ${JSON.stringify(pathToFileURL(modulePath).href)};`,
-        `const hooks = await SteepyApex({ directory: ${JSON.stringify(dir)} });`,
-        `const config = { model: ${JSON.stringify(pin)} };`,
-        'await hooks.config(config);',
-        "if (config.agent?.['blocked-agent']) process.exit(3);",
+        `import plugin from ${JSON.stringify(pathToFileURL(modulePath).href)};`,
+        `import { createOpencodeHost } from ${JSON.stringify(new URL('./support/opencode-host.mjs', import.meta.url).href)};`,
+        `const host = createOpencodeHost({ directory: ${JSON.stringify(dir)} });`,
+        'await plugin.setup(host.ctx);',
+        "if (host.agents['blocked-agent']) process.exit(3);",
       ].join('\n');
       const result = spawnSync(process.execPath, ['--input-type=module', '--eval', script], {
         encoding: 'utf8',
@@ -923,7 +973,7 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     }
   });
 
-  it('caps mixed filesystem and semantic diagnostics through the optional official host logger', async () => {
+  it('caps mixed filesystem and semantic diagnostics and writes them to stderr only', async () => {
     const dir = tempProject('diagnostics');
     const external = tempProject('diagnostics-external');
     try {
@@ -936,32 +986,27 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
       for (let i = 0; i < 6; i += 1) {
         writeFileSync(join(dir, '.opencode', 'agents', `malformed-${i}-agent.md`), 'no frontmatter');
       }
-      const logs = [];
-      const client = { app: { log(entry) { logs.push(entry); } } };
-      const hooks = await mod.SteepyApex({ directory: dir, client });
-      const config = { model: pin };
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.equal(logs.length, 8, 'mixed filesystem and semantic diagnostics are capped per config pass');
-      for (const log of logs) {
-        assert.equal(log.body?.service, 'steepy-apex');
-        assert.equal(log.body?.level, 'warn');
-        assert.ok(log.body?.message.length <= 256, 'diagnostic messages are bounded');
+      const { warnings, stdout } = await captureWarnings(() => openProject({ directory: dir, model: pin }));
+      assert.equal(warnings.length, 8, 'mixed filesystem and semantic diagnostics are capped per plugin load');
+      assert.equal(new Set(warnings).size, 8, 'each warning is written once');
+      for (const warning of warnings) {
+        assert.match(warning, /^steepy-apex: /);
+        assert.ok(warning.length <= 256, 'diagnostic messages are bounded');
       }
+      assert.deepEqual(stdout, [], 'stdout belongs to the host');
     } finally {
       rmSync(dir, { recursive: true, force: true });
       rmSync(external, { recursive: true, force: true });
     }
   });
 
-  it('a string ctx.project property also drives project resolution', async () => {
+  it('without a project location only the tier trio registers', async () => {
     const dir = tempProject('hubproject');
     try {
       mkdirSync(join(dir, '.apex'), { recursive: true });
-      writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'Body via the project property.');
-      const hooks = await mod.SteepyApex({ project: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(config.agent?.['adapters-agent']?.model, 'zai-coding-plan/glm-5.3-highspeed');
+      writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'Body.');
+      const { agents } = await openProject({ model: pin, overrides: { project: dir } });
+      assert.deepEqual(Object.keys(agents), Object.keys(tierAgentIds), 'nothing but ctx.location names a project');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -977,12 +1022,9 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'description: Adapters specialist\nmode: subagent\nmodel: sonnet  # standard tier — implementation from a well-specified plan',
         'Body.',
       );
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(
-        config.agent?.['adapters-agent']?.model,
-        'zai-coding-plan/glm-5.3-highspeed',
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.deepEqual(
+        agents['adapters-agent']?.model, modelRef('zai-coding-plan/glm-5.3-highspeed'),
         'the model word before the inline comment must map to its tier',
       );
     } finally {
@@ -994,11 +1036,9 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     const dir = tempProject('nohub');
     try {
       writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'Body.');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(config.agent?.['adapters-agent'], undefined, 'no project hub → no project agents');
-      assert.equal(Object.keys(config.agent).length, 3, 'only the trio registers');
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.equal(agents['adapters-agent'], undefined, 'no project hub → no project agents');
+      assert.equal(Object.keys(agents).length, 3, 'only the trio registers');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1011,14 +1051,11 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
       mkdirSync(join(dir, '.opencode', 'agents'), { recursive: true });
       writeFileSync(join(dir, '.opencode', 'agents', 'broken-agent.md'), 'this file has no frontmatter at all');
       writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'Good body.');
-      const logs = [];
-      const hooks = await mod.SteepyApex({ directory: dir, client: { app: { log(entry) { logs.push(entry); } } } });
-      const config = { model: pin };
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.equal(config.agent?.['broken-agent'], undefined, 'an unparsable file registers nothing');
-      assert.ok(config.agent?.['adapters-agent'], 'a parsable sibling still registers');
+      const { value: { agents }, warnings } = await captureWarnings(() => openProject({ directory: dir, model: pin }));
+      assert.equal(agents['broken-agent'], undefined, 'an unparsable file registers nothing');
+      assert.ok(agents['adapters-agent'], 'a parsable sibling still registers');
       assert.ok(
-        logs.some((entry) => entry.body?.message.includes('descriptor-parse-failed')),
+        warnings.some((warning) => warning.includes('descriptor-parse-failed')),
         'parse rejection emits a stable bounded reason code',
       );
     } finally {
@@ -1031,11 +1068,9 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     try {
       mkdirSync(join(dir, '.apex'), { recursive: true });
       writeAgentFile(dir, 'ghost-agent.md', 'name: ghost-agent\nmodel: sonnet', 'Claude-only body.');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      assert.equal(config.agent?.['ghost-agent'], undefined);
-      assert.equal(Object.keys(config.agent).length, 3);
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.equal(agents['ghost-agent'], undefined);
+      assert.equal(Object.keys(agents).length, 3);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1057,14 +1092,11 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
         'description: Valid\nmode: subagent\nmodel: sonnet',
         'Valid body.',
       );
-      const logs = [];
-      const hooks = await mod.SteepyApex({ directory: dir, client: { app: { log(entry) { logs.push(entry); } } } });
-      const config = { model: pin };
-      await assert.doesNotReject(() => hooks.config(config));
-      assert.equal(config.agent?.['primary-agent'], undefined, 'invalid native mode registers nothing');
-      assert.equal(config.agent?.['valid-agent']?.prompt, 'Valid body.', 'valid sibling still registers');
+      const { value: { agents }, warnings } = await captureWarnings(() => openProject({ directory: dir, model: pin }));
+      assert.equal(agents['primary-agent'], undefined, 'invalid native mode registers nothing');
+      assert.equal(agents['valid-agent']?.system, 'Valid body.', 'valid sibling still registers');
       assert.ok(
-        logs.some((entry) => entry.body?.message.includes('invalid-native-mode')),
+        warnings.some((warning) => warning.includes('invalid-native-mode')),
         'invalid native mode emits a stable bounded reason code',
       );
     } finally {
@@ -1077,14 +1109,12 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     try {
       mkdirSync(join(dir, '.apex'), { recursive: true });
       writeOpenCodeAgentFile(dir, 'custom-agent.md', 'description: Custom specialist\nmode: subagent\nmodel: glm-4.7', 'Custom body.');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin };
-      await hooks.config(config);
-      const entry = config.agent?.['custom-agent'];
+      const { agents } = await openProject({ directory: dir, model: pin });
+      const entry = agents['custom-agent'];
       assert.ok(entry, 'a non-tier agent still registers');
       assert.ok(!('model' in entry), 'no model field — dispatch degrades to the session model');
       assert.equal(entry.mode, 'subagent');
-      assert.equal(entry.prompt, 'Custom body.');
+      assert.equal(entry.system, 'Custom body.');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1095,10 +1125,8 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     try {
       mkdirSync(join(dir, '.apex'), { recursive: true });
       writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'Body without a pin.');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = {}; // no model pin
-      await assert.doesNotReject(() => hooks.config(config));
-      const entry = config.agent?.['adapters-agent'];
+      const { agents } = await openProject({ directory: dir }); // no model pin
+      const entry = agents['adapters-agent'];
       assert.ok(entry, 'project agents still register without a pin (degraded, not dropped)');
       assert.ok(!('model' in entry), 'no concrete model without a mapped provider pin');
     } finally {
@@ -1111,14 +1139,97 @@ describe('opencode adapter agent registration (D2 tier dispatch)', () => {
     try {
       mkdirSync(join(dir, '.apex'), { recursive: true });
       writeOpenCodeAgentFile(dir, 'adapters-agent.md', 'description: Adapters specialist\nmode: subagent\nmodel: sonnet', 'File body.');
-      const hooks = await mod.SteepyApex({ directory: dir });
-      const config = { model: pin, agent: { 'adapters-agent': { mode: 'subagent', prompt: 'HOST-OWNED' } } };
-      await hooks.config(config);
+      const { agents } = await openProject({
+        directory: dir, model: pin, agents: { 'adapters-agent': { mode: 'subagent', system: 'HOST-OWNED' } },
+      });
       assert.deepEqual(
-        config.agent['adapters-agent'],
-        { mode: 'subagent', prompt: 'HOST-OWNED' },
+        agents['adapters-agent'],
+        { mode: 'subagent', system: 'HOST-OWNED' },
         'a host-owned same-named agent entry is preserved',
       );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('passes a folded or quoted descriptor description on to the agent list', async () => {
+    const dir = tempProject('description');
+    try {
+      mkdirSync(join(dir, '.apex'), { recursive: true });
+      writeOpenCodeAgentFile(dir, 'web-agent.md', 'description: >-\n  Specialist for the web surface.\n  Use it for changes under web.\nmode: subagent\nmodel: sonnet', 'Body.');
+      writeOpenCodeAgentFile(dir, 'api-agent.md', "description: 'API: the team''s surface' # note\nmode: subagent\nmodel: inherit", 'Body.');
+      const { agents } = await openProject({ directory: dir, model: pin });
+      assert.equal(agents['web-agent'].description, 'Specialist for the web surface. Use it for changes under web.');
+      assert.equal(agents['web-agent'].mode, 'subagent', 'keys after a block value are still read');
+      assert.equal(agents['api-agent'].description, "API: the team's surface");
+      assert.ok(!('model' in agents['api-agent']), '`inherit` means the session model');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // -- tiers follow the provider of the session at work --
+
+  const anthropic = 'anthropic/claude-opus-5-6';
+  const cheapOf = (host) => host.agents['steepy-cheap']?.model?.providerID;
+
+  it('takes the provider from the session model first, then from the host default', async () => {
+    const host = await openProject({ model: pin, sessions: { ses_1: { model: modelRef(anthropic) } } });
+    assert.equal(cheapOf(host), 'anthropic', 'a session on its own model wins over the default');
+    await host.fire('session.prompt', { sessionID: 'ses_without_model' });
+    assert.equal(cheapOf(host), 'zai-coding-plan');
+  });
+
+  it('a model step corrects a wrong estimate, and an unmapped provider removes the trio', async () => {
+    const host = await openProject({ model: pin });
+    const step = (model) => host.fire('session.context', { sessionID: 'ses_1', model: modelRef(model), system: [], messages: [] });
+    await step(anthropic);
+    assert.equal(cheapOf(host), 'anthropic');
+    const { reloads } = host;
+    await step('anthropic/claude-haiku-5-5');
+    assert.equal(host.reloads, reloads, 'the same provider needs no rebuild');
+    await step('unknown/foo');
+    assert.deepEqual(Object.keys(host.agents), []);
+  });
+
+  it('every dispatch runs on its own session provider, also when two sessions share the folder', async () => {
+    const host = await openProject({ model: pin });
+    const step = (sessionID, model) => host.fire('session.context', { sessionID, model: modelRef(model), system: [], messages: [] });
+    const dispatch = async (sessionID) => {
+      await host.fire('tool.execute.before', { tool: 'subagent', sessionID });
+      return cheapOf(host);
+    };
+    await step('ses_a', pin);
+    await step('ses_b', anthropic); // ses_b moves the shared registry after ses_a planned its dispatch
+    await host.fire('tool.execute.before', { tool: 'bash', sessionID: 'ses_a' });
+    assert.equal(cheapOf(host), 'anthropic', 'only a dispatch moves the registry');
+    assert.deepEqual(
+      await Promise.all([dispatch('ses_a'), dispatch('ses_a')]),
+      ['zai-coding-plan', 'zai-coding-plan'],
+      'parallel dispatches of one step both wait for the rebuild',
+    );
+    assert.equal(await dispatch('ses_b'), 'anthropic');
+  });
+
+  it('a subagent on another provider never takes the tier agents from the session above it', async () => {
+    const host = await openProject({
+      model: pin, sessions: { ses_child: { parentID: 'ses_1', model: modelRef('unknown/foo') } },
+    });
+    await host.fire('session.prompt', { sessionID: 'ses_child' });
+    await host.fire('session.context', { sessionID: 'ses_child', model: modelRef('unknown/foo'), system: [], messages: [] });
+    assert.equal(cheapOf(host), 'zai-coding-plan');
+  });
+
+  it('rebuilding the registry repeats no warning', async () => {
+    const dir = tempProject('replay');
+    try {
+      mkdirSync(join(dir, '.apex'), { recursive: true });
+      writeOpenCodeAgentFile(dir, 'primary-agent.md', 'description: Wrong mode\nmode: primary', 'Body.');
+      const { warnings } = await captureWarnings(async () => {
+        const host = await openProject({ directory: dir, model: pin });
+        await host.ctx.agent.reload();
+      });
+      assert.equal(warnings.length, 1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -1920,7 +2031,7 @@ describe('headless adapter model-tier routing', () => {
       assert.equal(descriptor.modelSelection, 'degraded');
       assert.match(descriptor.degradationReason, /mapping/i);
       assert.deepEqual(descriptor.args, [
-        'run', '--auto', '--format', 'json', '--title', 'phase-controller', prompt,
+        'run', '--standalone', '--auto', '--format', 'json', '--title', 'phase-controller', prompt,
       ]);
       assert.ok(!('effort' in descriptor));
     });
@@ -2023,7 +2134,7 @@ describe('headless adapter model-tier routing', () => {
     assert.equal(descriptor.resolvedModel, 'openai/gpt-6.2-sol');
     assert.equal(descriptor.modelSelection, 'applied');
     assert.deepEqual(descriptor.args, [
-      'run', '--auto', '--format', 'json', '--title', 'phase-controller',
+      'run', '--standalone', '--auto', '--format', 'json', '--title', 'phase-controller',
       '--model', 'openai/gpt-6.2-sol', prompt,
     ]);
   });

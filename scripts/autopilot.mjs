@@ -744,7 +744,7 @@ function usageMetadataObject(value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : null;
 }
 
-const PROVIDER_VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
+const PROVIDER_VERSION_PATTERN = /^(?:opencode v)?(\d+\.\d+\.\d+)$/; // `opencode v2.6.7`
 const PROVIDER_VERSION_TIMEOUT_MS = 250;
 const PROVIDER_VERSION_MAX_BUFFER = 4096;
 
@@ -757,8 +757,7 @@ export async function detectProviderRuntimeVersion(harness, command, cwd, run = 
       maxBuffer: PROVIDER_VERSION_MAX_BUFFER,
     });
     if (result?.status !== 0 || result.signal || result.error || typeof result.stdout !== 'string') return null;
-    const version = result.stdout.trim();
-    return PROVIDER_VERSION_PATTERN.test(version) ? version : null;
+    return PROVIDER_VERSION_PATTERN.exec(result.stdout.trim())?.[1] ?? null;
   } catch {
     return null;
   }
@@ -1165,7 +1164,7 @@ function launchNoteFields({ launch, tier, effort, userEffort }) {
 
 // JSONC tolerance for opencode config candidates: an opencode install accepts
 // `//` and `/* */` comments plus trailing commas in every candidate file (not
-// just `opencode.jsonc` — verified with `opencode debug config` on 1.18.19),
+// just `opencode.jsonc` — source-verified for OpenCode v2.6.7),
 // and plain `JSON.parse` rejects both, which would silently skip the pin. The
 // first string-aware scan strips comments; the second strips commas followed
 // only by whitespace before a closing brace/bracket. Markers inside string
@@ -1238,10 +1237,9 @@ function parseJsonc(text) {
 // The OpenCode tier table the conductor can supply: OpenCode alone has no
 // built-in provider mapping, so the effective `model` pin is read from the
 // config candidates an opencode install actually reads, in the override order
-// verified against opencode 1.18.19 via `opencode debug config` in fixture
-// dirs: `<cwd>/.opencode/opencode.json`, then `<cwd>/opencode.jsonc`, then
-// `<cwd>/opencode.json`, then the user-global
-// `<configHome>/opencode/opencode.json` (project over global), where
+// verified in the OpenCode v2.6.7 source: `<cwd>/.opencode/`, then `<cwd>/`,
+// then the user-global `<configHome>/opencode/` (project over global), and
+// `opencode.jsonc` before `opencode.json` in each. There
 // `configHome` is `XDG_CONFIG_HOME` when it is a non-empty string, else
 // `<home>/.config`, and `home` is `HOME` when it is a non-empty string, else
 // `os.homedir()` — the portable fallback for environments (e.g. some
@@ -1251,10 +1249,10 @@ function parseJsonc(text) {
 // conductor checks `<cwd>` only. `.opencode.json` is deliberately absent —
 // opencode itself ignores that file, so reading it would route tiers from a
 // pin the harness never applies. This is an approximation, not exact
-// equivalence: the first candidate whose parsed config carries a string
-// `model` field wins, which approximates opencode's project-over-global
-// merge for the scalar `model` key. Returns undefined whenever no pin
-// resolves to a mapped provider — no config, no string `model` field, or an
+// equivalence: the first candidate whose parsed config carries a `model` —
+// `provider/model` or `{ providerID, model }` — wins, which approximates
+// opencode's project-over-global merge for that key. Returns undefined whenever
+// no pin resolves to a mapped provider — no config, no usable `model`, or an
 // unknown provider — leaving the caller on the declared degradation path.
 // Read-only by contract: unreadable or unparseable candidates are skipped,
 // never thrown. `env` and `homedir` are injectable seams for hermetic tests:
@@ -1265,12 +1263,8 @@ export function opencodeProviderModelMappings(cwd, { env = process.env, homedir:
   const configHome = typeof env.XDG_CONFIG_HOME === 'string' && env.XDG_CONFIG_HOME.length > 0
     ? env.XDG_CONFIG_HOME
     : join(home, '.config');
-  const candidates = [
-    join(cwd, '.opencode', 'opencode.json'),
-    join(cwd, 'opencode.jsonc'),
-    join(cwd, 'opencode.json'),
-    join(configHome, 'opencode', 'opencode.json'),
-  ];
+  const candidates = [join(cwd, '.opencode'), cwd, join(configHome, 'opencode')]
+    .flatMap((dir) => [join(dir, 'opencode.jsonc'), join(dir, 'opencode.json')]);
   for (const candidate of candidates) {
     let parsed;
     try {
@@ -1279,9 +1273,9 @@ export function opencodeProviderModelMappings(cwd, { env = process.env, homedir:
     } catch {
       continue;
     }
-    const pinned = parsed !== null && typeof parsed === 'object' ? parsed.model : undefined;
-    if (typeof pinned !== 'string') continue;
-    return tierModelsForProvider(resolveProviderFromModel(pinned));
+    const pinned = parsed?.model;
+    if (typeof pinned === 'string') return tierModelsForProvider(resolveProviderFromModel(pinned));
+    if (typeof pinned?.providerID === 'string') return tierModelsForProvider(pinned.providerID);
   }
   return undefined;
 }

@@ -11,6 +11,7 @@ plugin directories.
 - **Node.js >= 24** — the hub linter (`validate-hub.mjs`) and scaffolders run on Node, with no third-party dependencies (only Node built-ins). Node 24 is the supported runtime floor; CI validates Node 24. They are invoked by the end-of-turn hook and the `check` skill.
 - **Git** on your PATH.
 - **Linux or macOS** for `review`, inception checks, Gear-3 autopilot, and Gear-4 loops; they refuse other platforms. CI runs on Linux.
+- **OpenCode >= 2** when you use OpenCode; steepy-apex v1.5.1 is the last release for OpenCode 1.
 - **Claude Code >= 2.1.211** for autopilot and Gear-4 runs on Claude Code, which pass `--forward-subagent-text`.
 
 ## Dependency scanners (optional)
@@ -67,26 +68,28 @@ a message (seen on Codex 0.174.0).
 
 ### OpenCode
 
-These steps were written for OpenCode 1.x. OpenCode 2.x is not verified yet: for example,
-OpenCode 2.3.0 refuses the single-file local-checkout entry shown below.
+These steps are for OpenCode 2 (npm package `@opencode/cli`), checked with 2.6.7. OpenCode 1
+cannot load this version of the plugin: on OpenCode 1, stay on steepy-apex v1.5.1.
 
 **From a git tag** (replace `vX.Y.Z` with a tag from the [releases page](https://github.com/steepy-it/steepy-apex/releases)), in `opencode.json`:
 
 ```json
-{ "plugin": ["steepy-apex@git+https://github.com/steepy-it/steepy-apex.git#vX.Y.Z"] }
+{ "plugins": ["steepy-apex@git+https://github.com/steepy-it/steepy-apex.git#vX.Y.Z"] }
 ```
 
-**From a local checkout** (for development): keep the complete checkout intact and add its exported plugin module to the `plugin` array of your `opencode.json` using OpenCode's documented file-URL form:
+**From a local checkout** (for development): keep the complete checkout intact and add its folder to the `plugins` array of your `opencode.json`:
 
 ```json
-{ "plugin": ["file:///ABSOLUTE/PATH/TO/steepy-apex/adapters/opencode/steepy-apex.js"] }
+{ "plugins": ["/ABSOLUTE/PATH/TO/steepy-apex"] }
 ```
 
-The entry module resolves `skills/` and its shared adapter modules relative to that checkout. Do not copy the entry file by itself into `.opencode/plugins/`; that separates it from the required package payload.
+Give the folder, not a file inside it: OpenCode 2 skips an entry that points to a single file. Do not copy the entry module by itself into `.opencode/plugins/`; that separates it from the skills it loads.
 
 **From npm** — future release; the package is not published yet.
 
-The adapter registers the canonical `skills/` tree and eleven `steepy-apex-<skill>` commands; skills are also invoked by the agent through the native skill tool. Skills read templates from the checkout, which OpenCode treats as an external directory: interactive sessions get a one-time permission prompt, while non-interactive `opencode run` needs it pre-granted in `opencode.json` (`"permission": { "external_directory": { "/path/to/steepy-apex/**": "allow" } }`).
+The adapter registers the eleven skills, eleven `steepy-apex-<skill>` commands, and the specialists in your project's `.opencode/agents/`. Your own skills, commands and agents with the same name win, and your `permissions` rules apply to the specialists too. Skills read templates from the plugin's folder, outside your project. OpenCode 2 allows that by default; if you set `external_directory` to `ask` or `deny`, allow the plugin's folder.
+
+The OpenCode log says `agent file skipped` for each specialist. That is expected: their files name a tier (`sonnet`) instead of an OpenCode model, so OpenCode skips them and the adapter registers them with the right model.
 
 ### Pi
 
@@ -263,9 +266,10 @@ CLI 1.6.3 (checked on 2026-12-23: `plan` in the interactive window and in print 
 In Codex, select the skill belonging to **steepy-apex** if another plugin uses the
 same name. Restart the harness after installation if skills are not visible.
 
-For OpenCode, merge the plugin entry into your existing configuration, preserve the
-complete package, and approve access to that checkout when prompted. A missing helper
-usually means the entry module was copied without its sibling directories.
+For OpenCode, merge the plugin entry into your existing configuration and preserve the
+complete package. If the skills are missing, check that the entry is the plugin's folder and
+that `opencode --version` says 2 or later. To see the adapter's warnings, start OpenCode with
+`opencode --standalone --print-logs`.
 
 For DeepSeek Harness, use an existing configured profile. For one-shot verification,
 use the shipped `headless` profile: an arbitrary new profile name may have no frontend.
@@ -290,7 +294,8 @@ Update the plugin in your harness, then run `check` in each repository it govern
 - **Codex:** run `codex plugin marketplace upgrade steepy-apex`, then start a new session. When a
   release changes the hook script, as v1.5.0 does, Codex skips the hook until you trust it again in
   `/hooks`.
-- **OpenCode:** change the tag in your `opencode.json` entry to the new release.
+- **OpenCode:** change the tag in your `opencode.json` entry to the new release. Coming from
+  v1.5.1 or earlier, see [OpenCode 2](#to-the-first-release-after-v151-opencode-2) first.
 - **Pi:** `pi update <source>` does not move a pinned tag. Remove the old source with
   `pi remove git:github.com/steepy-it/steepy-apex@<old-tag>`, then install the new one with
   `pi install git:github.com/steepy-it/steepy-apex@<new-tag>`.
@@ -302,6 +307,18 @@ Update the plugin in your harness, then run `check` in each repository it govern
 
 For a local checkout, check out the new tag in the checkout first. Then run the same update
 commands for Claude Code and Codex, or restart OpenCode and Pi.
+
+### To the first release after v1.5.1 (OpenCode 2)
+
+Only OpenCode users need to act. Upgrade OpenCode to version 2 first; on OpenCode 1, stay on v1.5.1.
+Then, in `opencode.json`:
+
+- Rename the `plugin` key to `plugins`. OpenCode 2 still reads the old name.
+- For a local checkout, replace the path of the `.js` file with the path of the checkout folder.
+- Remove the `permission` rule for `external_directory` you added for steepy-apex, if any:
+  OpenCode 2 allows it by default.
+
+Finish any autopilot or Gear-4 run you started on OpenCode 1 before you upgrade.
 
 ### To v1.4.0 (security review)
 
@@ -344,7 +361,8 @@ documentation on these dates:
 - Codex, 2026-11-19 for the marketplace commands and 2026-09-16 for `codex plugin add`:
   [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins). Hook trust, 2026-12-16:
   [Codex hooks](https://learn.chatgpt.com/docs/hooks).
-- OpenCode, 2026-09-16, install commands only: [OpenCode plugins](https://opencode.ai/docs/plugins/).
+- OpenCode 2, 2026-12-23: [OpenCode plugins](https://opencode.ai/docs/plugins/) and
+  [Migrate from V1](https://opencode.ai/docs/migrate-v1/).
 - Pi, 2026-11-19: [Pi packages](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md)
   and the [Pi CLI](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md).
 - Antigravity CLI, 2026-12-16: [Plugins](https://antigravity.google/docs/plugins) and

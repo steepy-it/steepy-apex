@@ -36,7 +36,7 @@ const opencodeStepRecord = ({
   runId = 'run-modern', phase = 'implement', attempt = 1, sessionId = 'ses-modern',
   messageId = 'msg-1', partId = 'prt-1', fingerprint = `sha256:${'a'.repeat(64)}`,
   harness = 'opencode',
-  providerVersion = '1.18.27',
+  providerVersion = '2.6.7',
   includeProviderVersion = true,
   usage = { inputTokens: 10, outputTokens: 2 },
 } = {}) => ({
@@ -101,7 +101,7 @@ describe('resource-accounting documentation contract', () => {
     assert.match(architecture, /accounting coverage/i);
     assert.match(architecture, /unknown[^\n]*not zero/i);
     assert.match(architecture.replace(/\s+/g, ' '), /runtime provider-version evidence/i);
-    assert.match(architecture, /OpenCode v1\.18\.27/i);
+    assert.match(architecture, /only OpenCode v2\.6\.7/i);
     assert.match(architecture.replace(/\s+/g, ' '), /conflicting retransmission evidence/i);
     assert.match(architecture.replace(/\s+/g, ' '), /interactive.*?observations.*?excluded/i);
     assert.match(architecture.replace(/\s+/g, ' '), /unknown-scope observations.*?retained/i);
@@ -460,9 +460,10 @@ describe('headless channel', () => {
     }
   });
 
-  it('includes only the evidence-backed OpenCode version and exposes its provenance', () => {
+  it('includes only the evidence-backed OpenCode versions and exposes its provenance', () => {
     const cases = [
       { label: 'supported', record: opencodeStepRecord(), disposition: 'included' },
+      { label: 'OpenCode 1 ledger', record: opencodeStepRecord({ providerVersion: '1.18.27' }), disposition: 'included' },
       { label: 'missing', record: opencodeStepRecord({ includeProviderVersion: false }), disposition: 'excluded-unknown-scope' },
       { label: 'mismatched', record: opencodeStepRecord({ providerVersion: '1.18.26' }), disposition: 'excluded-unknown-scope' },
     ];
@@ -473,7 +474,7 @@ describe('headless channel', () => {
       });
       assert.equal(report.dispatches[0].accountingDisposition, disposition, label);
       assert.equal(report.accountingCoverage.included, disposition === 'included' ? 1 : 0, label);
-      if (label === 'supported') assert.equal(report.dispatches[0].providerVersion, '1.18.27');
+      if (label === 'supported') assert.equal(report.dispatches[0].providerVersion, '2.6.7');
     }
   });
 
@@ -511,7 +512,7 @@ describe('headless channel', () => {
       phase: 'implement',
       text: rawStream([
         opencodeEvent('text', { text: 'hello' }),
-        opencodeEvent('tool_use', { tool: 'bash', callID: 'call-1', state: { status: 'completed' } }),
+        opencodeEvent('tool_use', { tool: 'bash', id: 'call-1', state: { status: 'completed' } }),
         opencodeEvent('text', { text: 'done' }),
       ]),
     }];
@@ -841,8 +842,8 @@ describe('countVolume', () => {
     });
     const text = rawStream([
       opencodeEvent('text', { text: 'hello' }),
-      opencodeEvent('tool_use', { tool: 'bash', callID: 'call-1', state: { status: 'completed' } }),
-      opencodeEvent('tool_use', { tool: 'edit', callID: 'call-2', state: { status: 'error', error: 'denied' } }),
+      opencodeEvent('tool_use', { tool: 'bash', id: 'call-1', state: { status: 'completed' } }),
+      opencodeEvent('tool_use', { tool: 'edit', id: 'call-2', state: { status: 'error', error: 'denied' } }),
       opencodeEvent('text', { text: 'done' }),
     ]);
     assert.deepEqual(countVolume(text, 'opencode'), { assistantMessages: 2, toolCalls: 2 });

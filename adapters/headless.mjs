@@ -47,7 +47,7 @@ export const NATIVE_SESSION_METADATA = freezeRecord({
   opencode: freezeRecord({
     open: 'opencode session list --format json',
     resume: 'opencode run --session <session-id>',
-    reason: 'OpenCode emits a sessionID on every structured event and `opencode session list --format json` lists persisted sessions; `opencode run --session <session-id>` resumes one (verified against the real `--format json` stream on opencode 1.18).',
+    reason: 'OpenCode emits a sessionID on every structured event and `opencode session list --format json` lists persisted sessions; `opencode run --session <session-id>` resumes one (verified against the real `--format json` stream on opencode 2.6.7).',
   }),
 });
 
@@ -184,7 +184,9 @@ export function headlessCommand(harness, prompt, descriptorInput) {
     case 'opencode': {
       // Deliberate default degradation: OpenCode has no built-in mapping until a
       // caller supplies a separately verified modelMappings record.
-      const args = ['run', '--auto', '--format', 'json', '--title', displayName];
+      // --standalone gives the run a private server that ends with it; the default
+      // is a background server shared with the user's own OpenCode sessions.
+      const args = ['run', '--standalone', '--auto', '--format', 'json', '--title', displayName];
       if (modelResolution.modelSelection === 'applied') args.push('--model', modelResolution.resolvedModel);
       args.push(prompt);
       return descriptor('opencode', 'opencode', args, 'json', displayName, modelResolution);

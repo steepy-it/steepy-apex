@@ -37,6 +37,7 @@ function fakeHarness(run, harness, {
   traceNonces = false,
   reverseNonces = false,
   extraFinalField = false,
+  backgroundTurn = null,
 } = {}) {
   const path = join(run.bin, harness);
   const source = `#!${process.execPath}
@@ -74,7 +75,7 @@ if (${traceNonces}) {
     ? { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: nonces.join(' ') }] } }
     : harness === 'codex'
       ? { type: 'item.completed', item: { type: 'command_execution', id: 'trace', command: 'read', aggregated_output: nonces.join(' ') } }
-      : { type: 'tool_use', part: { type: 'tool', tool: 'read', callID: 'trace', state: { status: 'completed', output: nonces.join(' ') } } };
+      : { type: 'tool_use', part: { type: 'tool', tool: 'read', id: 'trace', state: { status: 'completed', output: nonces.join(' ') } } };
   process.stdout.write(JSON.stringify(trace) + '\\n');
 }
 const finalNonces = ${reverseNonces} ? [...reportedNonces].reverse() : reportedNonces;
@@ -89,8 +90,16 @@ if (harness === 'claude') {
   process.stdout.write(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: finalResponse } }) + '\\n');
   process.stdout.write(JSON.stringify({ type: 'turn.completed', usage: {} }) + '\\n');
 } else {
-  process.stdout.write(JSON.stringify({ type: 'text', part: { type: 'text', text: finalResponse } }) + '\\n');
-  process.stdout.write(JSON.stringify({ type: 'step_finish', part: { type: 'step-finish', reason: 'stop' } }) + '\\n');
+  const line = (event) => process.stdout.write(JSON.stringify(event) + '\\n');
+  const turn = (text, reason = 'stop') => {
+    line({ type: 'step_start', part: { type: 'step-start' } });
+    line({ type: 'text', part: { type: 'text', text } });
+    line({ type: 'step_finish', part: { type: 'step-finish', reason } });
+  };
+  const backgroundTurn = ${JSON.stringify(backgroundTurn)};
+  if (backgroundTurn === 'before') turn('subagent launched');
+  turn(finalResponse);
+  if (backgroundTurn === 'open-after') turn('still working', 'tool-calls');
 }
 process.stderr.write('stderr-token=' + secret + '\\n');
 process.exit(${exitCode});
@@ -241,6 +250,15 @@ test('exit zero without complete nonce evidence is FAIL, never a false PASS', ()
   const [row] = rows(run.output);
   assert.equal(row.verdict, 'FAIL');
   assert.equal(row.reasonCode, 'verification-failed');
+});
+
+test('an OpenCode run with a background subagent is judged on its last complete turn', () => {
+  for (const [backgroundTurn, verdict] of [['before', 'PASS'], ['open-after', 'FAIL']]) {
+    const run = tempCase();
+    fakeHarness(run, 'opencode', { backgroundTurn });
+    runDriver(run, 'opencode', { credentials: { OPENCODE_API_KEY: 'background-secret' } });
+    assert.equal(rows(run.output)[0].verdict, verdict, backgroundTurn);
+  }
 });
 
 test('nonces in tool traces cannot compensate for an incomplete final assistant response', () => {

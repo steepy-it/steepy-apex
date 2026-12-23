@@ -34,6 +34,7 @@ import { spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, dirname, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createOpencodeHost } from './support/opencode-host.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -301,9 +302,10 @@ test('OpenCode local-checkout instructions retain a complete relocated package a
   const openCodeSection = installationGuide.match(/### OpenCode\n([\s\S]*?)\n### Pi\n/)?.[1] ?? '';
   assert.match(
     openCodeSection,
-    /file:\/\/\/ABSOLUTE\/PATH\/TO\/steepy-apex\/adapters\/opencode\/steepy-apex\.js/,
-    'local checkout instructions must use OpenCode\'s documented file-URL entry shape',
+    /"plugins": \["\/ABSOLUTE\/PATH\/TO\/steepy-apex"\]/,
+    'local checkout instructions must give the checkout folder: OpenCode 2 skips a path to a file',
   );
+  assert.doesNotMatch(openCodeSection, /"plugin":/, 'instructions must use the OpenCode 2 key');
   assert.doesNotMatch(
     openCodeSection,
     /drop `?adapters\/opencode\/steepy-apex\.js`?/i,
@@ -322,12 +324,12 @@ test('OpenCode local-checkout instructions retain a complete relocated package a
     const entry = typeof pkg.exports === 'string' ? pkg.exports : pkg.exports['.'];
     const entryPath = join(payload, entry);
     const relocated = await import(`${pathToFileURL(entryPath).href}?relocated=${Date.now()}`);
-    assert.equal(typeof relocated.SteepyApex, 'function', 'the package export loads after relocation');
-    const hooks = await relocated.SteepyApex({});
-    const config = {};
-    await hooks.config(config);
-    assert.ok(
-      config.skills.paths.some((path) => realpathSync(path) === realpathSync(join(payload, 'skills'))),
+    assert.equal(typeof relocated.default?.setup, 'function', 'the package export loads after relocation');
+    const host = createOpencodeHost();
+    await relocated.default.setup(host.ctx);
+    assert.equal(
+      realpathSync(host.skills.review.path),
+      realpathSync(join(payload, 'skills', 'review', 'SKILL.md')),
       'the documented entry resolves canonical skills from the complete relocated payload',
     );
   } finally {

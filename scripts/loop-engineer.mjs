@@ -2412,7 +2412,12 @@ function createTerminalResponseCorrelator(harness, maxBytes = TERMINAL_RESPONSE_
         return;
       }
       if (harness === 'opencode') {
-        if (event.type === 'text' && typeof event.part?.text === 'string' && completions === 0) {
+        // A run that waits for background subagents ends its turn more than once:
+        // the answer is the last turn's, and a turn left open voids it.
+        if (event.type === 'step_start' && completions > 0) {
+          lastMessage = '';
+          completions = 0;
+        } else if (event.type === 'text' && typeof event.part?.text === 'string' && completions === 0) {
           retain(event.part.text);
         } else if (event.type === 'step_finish' && event.part?.reason === 'stop') {
           terminalMessage = lastMessage;

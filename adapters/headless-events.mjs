@@ -4,7 +4,7 @@
 import { createHash } from 'node:crypto';
 
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
-const SUPPORTED_OPENCODE_USAGE_VERSION = '1.18.27';
+const SUPPORTED_OPENCODE_USAGE_VERSION = '2.6.7';
 
 function textFromContent(content) {
   if (typeof content === 'string') return content;
@@ -68,9 +68,9 @@ function normalizeUsage(source, provider) {
   }
 
   if (provider === 'opencode') {
-    // OpenCode v1.18.27 creates one fresh step-finish part from that step's
-    // Session.getUsage(value.usage). It is a provider-step measurement, not a
-    // session-cumulative total. See the version-pinned sources documented below.
+    // OpenCode v2.6.7 reports each step-finish from that step's own usage. It is
+    // a provider-step measurement, not a session-cumulative total, and it has no
+    // total: never infer one. See the version-pinned sources documented below.
     const tokens = object(source.part?.tokens) ? source.part.tokens : {};
     const cache = object(tokens.cache) ? tokens.cache : {};
     addUsageValue(usage, 'inputTokens', tokens.input, validCount);
@@ -78,7 +78,6 @@ function normalizeUsage(source, provider) {
     addUsageValue(usage, 'reasoningTokens', tokens.reasoning, validCount);
     addUsageValue(usage, 'cacheReadTokens', cache.read, validCount);
     addUsageValue(usage, 'cacheWriteTokens', cache.write, validCount);
-    addUsageValue(usage, 'totalTokens', tokens.total, validCount);
     addUsageValue(usage, 'cost', source.part?.cost, validAmount);
   }
 
@@ -238,15 +237,16 @@ function codex(source) {
 }
 
 // The OpenCode decoder targets the actual `opencode run --format json` event
-// stream (source-verified for OpenCode v1.18.27): one JSON
-// object per line with a top-level `type`, `sessionID`, and `part`. The emitted
-// vocabulary is `step_start` / `text` / `tool_use` / `step_finish`; there is no
-// session-idle event and no tool "before" event — the process exiting is the
-// phase-completion signal. Every step-finish part is freshly created with
-// provider usage and stable part/message/session identity; the CLI emits each
-// one after filtering by session. Sources:
-// https://github.com/anomalyco/opencode/blob/v1.18.27/packages/opencode/src/session/processor.ts#L407-L441
-// https://github.com/anomalyco/opencode/blob/v1.18.27/packages/opencode/src/cli/cmd/run.ts#L681-L708
+// stream (source-verified for OpenCode v2.6.7): one JSON
+// object per line with a top-level `type` and `sessionID`. `step_start`, `text`,
+// `tool_use` and `step_finish` carry a `part`; `error` carries `error`; `retry`,
+// `background_wait` and `reasoning` are progress notes. There is no session-idle
+// event and no tool "before" event — the process exiting is the phase-completion
+// signal, and a run that waits for background subagents reports `stop` once per
+// turn before it exits. Every step-finish part has provider usage and stable
+// part/message/session identity; only the main session's events are emitted.
+// Source:
+// https://github.com/anomalyco/opencode/blob/v2.6.7/packages/cli/src/run/noninteractive.ts
 function opencode(source, context) {
   const part = object(source.part) ? source.part : {};
   const sessionId = source.sessionID
@@ -255,10 +255,13 @@ function opencode(source, context) {
     ?? part.sessionId
     ?? null;
   if (source.type === 'error') {
-    return { event: 'failed', sessionId, summary: source.error ?? part.error ?? null };
+    return { event: 'failed', sessionId, summary: source.error?.message ?? null };
   }
   if (source.type === 'step_start') {
     return { disposition: 'ignored', reason: 'step-start-plumbing' };
+  }
+  if (['reasoning', 'retry', 'background_wait'].includes(source.type)) {
+    return { disposition: 'ignored', reason: 'progress-plumbing' };
   }
   if (source.type === 'text' && typeof part.text === 'string') {
     return {
@@ -284,7 +287,7 @@ function opencode(source, context) {
       actor: 'tool',
       summary: failed && typeof state.error === 'string' ? state.error : null,
       metadata: {
-        toolId: part.callID ?? part.callId ?? null,
+        toolId: part.id ?? null,
         toolName: part.tool ?? null,
         status: state.status ?? null,
       },

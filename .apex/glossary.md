@@ -285,8 +285,8 @@
   on main via the push-guard prompt.
 - **Tier agents** — the registered OpenCode subagent trio `steepy-cheap` /
   `steepy-standard` / `steepy-most-capable`: per-dispatch model choice (D2) by dispatching
-  the agent by name, their concrete models drawn from the session provider's tier rows via
-  a pinned `config.model`; without a mapped pin the trio is not registered and dispatch
+  the agent by name, their concrete models drawn from the tier rows of the provider the
+  dispatching session runs on; on an unmapped provider the trio is not registered and dispatch
   degrades to the session model (declared degradation). Registered hub surface agents are
   agent-static (frontmatter tier); on a tier mismatch, dispatch degrades to the matching
   `steepy-<tier>` agent with the specialist prompt inlined, declared in the ledger

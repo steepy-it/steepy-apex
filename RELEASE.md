@@ -267,7 +267,7 @@ Sources: [OpenAI submission](https://developers.openai.com/plugins/deploy/submis
    keywords before publishing if Pi gallery discovery is desired; optionally add a demo image/video.
 3. Publish the reviewed package with `npm publish --access public` using the authorized publisher.
    The existing GitHub workflow does not perform this step.
-4. For OpenCode, test the published package in `opencode.json`'s `plugin` array, including skill
+4. For OpenCode, test the published package in `opencode.json`'s `plugins` array, including skill
    discovery and scaffold/check. For Pi, test `pi install npm:steepy-apex` and the documented
    new/fork/resume/reload bootstrap transitions.
 5. Verify the npm listing and Pi gallery entry, then update README instructions with the real

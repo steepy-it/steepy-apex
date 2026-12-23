@@ -565,7 +565,7 @@ test('docs/architecture.md documents the adapters surface and multi-harness test
   for (const required of [
     '`.claude-plugin/` manifest + marketplace — the pre-existing plugin, unchanged behavior.',
     '`.codex-plugin/plugin.json` (points at `skills/` and `hooks/hooks-codex.json`)',
-    '`adapters/opencode/steepy-apex.js` — a config hook pushes `skills/` into `config.skills.paths`',
+    '`adapters/opencode/steepy-apex.js` — an OpenCode 2 plugin (`setup(ctx)`)',
     '`adapters/model-mappings.mjs` (the provider-keyed tier tables with per-row provenance)',
     '`adapters/pi/steepy-apex.js` — `session_start` bootstrap injection',
     '`adapters/dsh/steepy-apex.js`, wired via the root `cordis.patch.yml`',

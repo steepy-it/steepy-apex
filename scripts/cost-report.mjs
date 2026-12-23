@@ -347,13 +347,17 @@ function hasCanonicalProviderScope(record) {
   return true;
 }
 
+// The versions whose step usage was verified in the OpenCode source. 1.18.27 stays
+// for ledgers written before OpenCode 2: `adapters/headless-events.mjs` no longer adds it.
+const OPENCODE_USAGE_VERSIONS = Object.freeze(['1.18.27', '2.6.7']);
+
 function supportedDisjointScope(record) {
   const { source } = record;
   const scope = source.measurementScope;
   if (
     source.schemaVersion !== 2
     || source.harness !== 'opencode'
-    || source.providerVersion !== '1.18.27'
+    || !OPENCODE_USAGE_VERSIONS.includes(source.providerVersion)
     || !isObject(scope)
   ) return false;
   if (!hasCanonicalProviderScope(record)) return false;

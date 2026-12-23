@@ -53,27 +53,27 @@ describe('headless command builder', () => {
     const calls = [];
     const runVersion = (...args) => {
       calls.push(args);
-      return { status: 0, stdout: '1.18.27\n' };
+      return { status: 0, stdout: 'opencode v2.6.7\n' };
     };
     assert.equal(
       await autopilot.detectProviderRuntimeVersion('opencode', { cmd: 'opencode' }, '/repo', runVersion),
-      '1.18.27',
+      '2.6.7',
     );
     assert.deepEqual(calls, [[
       'opencode', ['--version'], { cwd: '/repo', timeoutMs: 250, maxBuffer: 4096 },
     ]]);
     assert.equal(
-      await autopilot.detectProviderRuntimeVersion('opencode', { cmd: 'opencode' }, '/repo', () => ({ status: 1, stdout: '1.18.27\n' })),
+      await autopilot.detectProviderRuntimeVersion('opencode', { cmd: 'opencode' }, '/repo', () => ({ status: 1, stdout: 'opencode v2.6.7\n' })),
       null,
     );
     assert.equal(
-      await autopilot.detectProviderRuntimeVersion('opencode', { cmd: 'opencode' }, '/repo', () => ({ status: 0, stdout: 'not-semver\n' })),
+      await autopilot.detectProviderRuntimeVersion('opencode', { cmd: 'opencode' }, '/repo', () => ({ status: 0, stdout: 'opencode vnext\n' })),
       null,
     );
     for (const result of [
-      { status: 0, stdout: '1.18.27\n', signal: 'SIGKILL' },
-      { status: 0, stdout: '1.18.27\n', error: new Error('overflow') },
-      { status: null, stdout: '1.18.27\n' },
+      { status: 0, stdout: 'opencode v2.6.7\n', signal: 'SIGKILL' },
+      { status: 0, stdout: 'opencode v2.6.7\n', error: new Error('overflow') },
+      { status: null, stdout: 'opencode v2.6.7\n' },
     ]) {
       assert.equal(
         await autopilot.detectProviderRuntimeVersion('opencode', { cmd: 'opencode' }, '/repo', () => result),
@@ -151,7 +151,7 @@ describe('headless command builder', () => {
       const result = headless.headlessCommand('opencode', 'test prompt', { displayName: 'steepy-plan-1' });
       assert.deepEqual(result, {
         cmd: 'opencode',
-        args: ['run', '--auto', '--format', 'json', '--title', 'steepy-plan-1', 'test prompt'],
+        args: ['run', '--standalone', '--auto', '--format', 'json', '--title', 'steepy-plan-1', 'test prompt'],
         protocol: 'json',
         displayName: 'steepy-plan-1',
         capabilities: {
@@ -160,7 +160,7 @@ describe('headless command builder', () => {
         },
         nativeSession: {
           open: 'opencode session list --format json', resume: 'opencode run --session <session-id>',
-          reason: 'OpenCode emits a sessionID on every structured event and `opencode session list --format json` lists persisted sessions; `opencode run --session <session-id>` resumes one (verified against the real `--format json` stream on opencode 1.18).',
+          reason: 'OpenCode emits a sessionID on every structured event and `opencode session list --format json` lists persisted sessions; `opencode run --session <session-id>` resumes one (verified against the real `--format json` stream on opencode 2.6.7).',
         },
       });
     });
@@ -1771,12 +1771,12 @@ UPSTREAM_BODY_SENTINEL_MUST_NOT_BE_IN_PROMPT
         FAKE_HARNESS_STREAM: 'opencode',
         FAKE_HARNESS_TELEMETRY: 'phase',
       }, {
-        providerVersionFor: () => '1.18.27',
+        providerVersionFor: () => '2.6.7',
       });
       assert.equal(code, 0);
       const entries = usageEntries(run);
       assert.equal(entries.length, 3);
-      assert.ok(entries.every((entry) => entry.providerVersion === '1.18.27'));
+      assert.ok(entries.every((entry) => entry.providerVersion === '2.6.7'));
     } finally {
       rmSync(run.dir, { recursive: true, force: true });
     }
@@ -1809,7 +1809,7 @@ process.exitCode = result.status ?? 1;
       };
       const { code } = await drive(run, {
         FAKE_HARNESS_MODE: 'done', FAKE_HARNESS_STREAM: 'opencode', FAKE_HARNESS_TELEMETRY: 'phase',
-      }, { commandFor, providerVersionFor: () => '1.18.27' });
+      }, { commandFor, providerVersionFor: () => '2.6.7' });
       assert.equal(code, 0);
       const entries = usageEntries(run);
       assert.equal(entries.length, 6, 'both intermediate and final measurement observations must persist per phase');
@@ -1969,7 +1969,7 @@ if (process.argv[2] === '--version') {
           provider: 'opencode', kind: 'step', sessionId: 'ses-included',
           messageId: 'msg-included', partId: 'prt-included',
         },
-        providerVersion: '1.18.27',
+        providerVersion: '2.6.7',
         aggregationEligibility: 'provider-measurement',
         usage: { inputTokens: 10 },
       };
@@ -2247,6 +2247,38 @@ if (process.argv[2] === '--version') {
     } finally {
       rmSync(injectedHome, { recursive: true, force: true });
       rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  it('opencodeProviderModelMappings reads every OpenCode 2 config file in the order OpenCode applies them', () => {
+    const base = mkdtempSync(join(tmpdir(), 'steepy-autopilot-order-'));
+    const cwd = join(base, 'project');
+    const configHome = join(base, 'config');
+    const providerOf = () => autopilot.opencodeProviderModelMappings(cwd, {
+      env: { XDG_CONFIG_HOME: configHome }, homedir: () => base,
+    })?.standard.split('/')[0];
+    // Lowest priority first: each file added must take over from the ones before.
+    const files = [
+      [join(configHome, 'opencode', 'opencode.json'), 'anthropic/claude-opus-5-6', 'anthropic'],
+      [join(configHome, 'opencode', 'opencode.jsonc'), 'zai-coding-plan/glm-5.3#high', 'zai-coding-plan'],
+      [join(cwd, 'opencode.json'), { providerID: 'anthropic', model: 'claude-opus-5-6' }, 'anthropic'],
+      [join(cwd, 'opencode.jsonc'), 'zai-coding-plan/glm-5.3', 'zai-coding-plan'],
+      [join(cwd, '.opencode', 'opencode.json'), 'anthropic/claude-opus-5-6', 'anthropic'],
+      [join(cwd, '.opencode', 'opencode.jsonc'), { providerID: 'zai-coding-plan', model: 'glm-5.3' }, 'zai-coding-plan'],
+    ];
+    try {
+      assert.equal(providerOf(), undefined);
+      for (const [path, model, expected] of files) {
+        mkdirSync(dirname(path), { recursive: true });
+        writeFileSync(path, `// pin\n${JSON.stringify({ model })}\n`);
+        assert.equal(providerOf(), expected, path);
+      }
+      for (const model of [null, 7, {}, { providerID: 'unknown', model: 'x' }]) {
+        writeFileSync(files.at(-1)[0], JSON.stringify({ model }));
+        assert.equal(providerOf(), model?.providerID ? undefined : 'anthropic', JSON.stringify(model));
+      }
+    } finally {
+      rmSync(base, { recursive: true, force: true });
     }
   });
 
