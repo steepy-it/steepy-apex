@@ -25,6 +25,7 @@ import { pathToFileURL } from 'node:url';
 
 import { headlessCommand } from '../adapters/headless.mjs';
 import { decodeHeadlessEvent } from '../adapters/headless-events.mjs';
+import { EFFORT_LEVELS } from '../adapters/model-mappings.mjs';
 import {
   BoundedMultiDestinationWriter,
   LineFramer,
@@ -41,6 +42,7 @@ import {
   assertTimingMs, convergeProcessGroup, processGroupsSupported, signalProcessGroup,
 } from './process-group.mjs';
 import { writeAllSync } from './write-all.mjs';
+import { assertRunnerEffort, resolveRunnerLaunch } from './runner-launch.mjs';
 import {
   WORKFLOW_EVENT_SCHEMA_VERSION,
   classifyCommitReconciliation,
@@ -1386,6 +1388,13 @@ function dispatchTier(state) {
     : 'standard';
 }
 
+// What a descriptor says it was launched with, for the events that record it.
+function launchEvidence(descriptor) {
+  return Object.fromEntries(['effort', 'modelSource', 'modelSourceReason']
+    .filter((name) => Object.hasOwn(descriptor, name))
+    .map((name) => [name, descriptor[name]]));
+}
+
 function modelRoutingEvidence(descriptor, modelTier, label) {
   if (descriptor === null || descriptor === undefined) {
     fail('RUNNER_UNAVAILABLE', `${label} descriptor is unavailable`);
@@ -1400,6 +1409,7 @@ function modelRoutingEvidence(descriptor, modelTier, label) {
       modelSelection: 'applied',
       resolvedModel: descriptor.resolvedModel,
       degradationReason: null,
+      ...launchEvidence(descriptor),
     });
   }
   if (descriptor.modelSelection === 'degraded') {
@@ -1408,6 +1418,7 @@ function modelRoutingEvidence(descriptor, modelTier, label) {
       modelSelection: 'degraded',
       resolvedModel: null,
       degradationReason: nonEmptyLine(descriptor.degradationReason, `${label} degradation reason`),
+      ...launchEvidence(descriptor),
     });
   }
   fail('MODEL_TIER_MISMATCH', `${label} descriptor lacks a closed model selection`);
@@ -2903,13 +2914,23 @@ export function createCliGitAdapter() {
   };
 }
 
-function cliDependencies({ modelMappings } = {}) {
+export function cliDependencies({ launch = {} } = {}) {
+  // One builder for every child, so runner and reviewer launch with the same settings.
+  const describe = (harness, prompt, descriptorInput) => {
+    const descriptor = headlessCommand(harness, prompt, {
+      ...descriptorInput,
+      ...(launch.modelMappings === undefined ? {} : { modelMappings: launch.modelMappings }),
+      ...(launch.effort === undefined ? {} : { effort: launch.effort }),
+    });
+    const origin = launch.modelSources?.[descriptorInput.modelTier];
+    if (descriptor === null || origin === undefined) return descriptor;
+    return Object.freeze({
+      ...descriptor, modelSource: origin.source, modelSourceReason: origin.reason,
+    });
+  };
   return {
     runner: {
-      descriptor: (harness, prompt, descriptorInput) => headlessCommand(harness, prompt, {
-        ...descriptorInput,
-        ...(modelMappings === undefined ? {} : { modelMappings }),
-      }),
+      descriptor: describe,
       run(descriptor, context) {
         const harness = descriptor.cmd === 'claude' ? 'claude'
           : descriptor.cmd === 'codex' ? 'codex'
@@ -2920,10 +2941,7 @@ function cliDependencies({ modelMappings } = {}) {
     reviewer: {
       async run(prompt, context) {
         const { cwd, harness, modelTier } = context;
-        const descriptor = headlessCommand(harness, prompt, {
-          modelTier,
-          ...(modelMappings === undefined ? {} : { modelMappings }),
-        });
+        const descriptor = describe(harness, prompt, { modelTier });
         if (descriptor === null) fail('RUNNER_UNAVAILABLE', `runner-unavailable: ${harness}`);
         const result = await runStreamingHeadlessDescriptor(descriptor, harness, cwd, context);
         return Object.freeze({ ...result, descriptor });
@@ -2943,6 +2961,18 @@ function cliDependencies({ modelMappings } = {}) {
   };
 }
 
+// The run's models and effort in one stderr line; null for a harness with neither.
+function launchLine(harness, launch) {
+  if (harness === 'opencode') return null;
+  const effort = `effort ${launch.effort === undefined ? 'by tier' : launch.effort ?? 'none'}`;
+  const sources = Object.entries(launch.modelSources ?? {});
+  const models = sources.map(([tier, { source }]) => `${tier}=${launch.modelMappings[tier]} (${source})`);
+  const reasons = new Set([...sources.map(([, { reason }]) => reason), launch.effortReason]
+    .filter((reason) => reason !== null));
+  const settings = models.length === 0 ? effort : `models ${models.join(' ')}; ${effort}`;
+  return `loop-engineer: ${[settings, ...reasons].join('; ')}`;
+}
+
 export async function main(argv = process.argv.slice(2), io = {}) {
   const stdout = io.stdout ?? process.stdout;
   const stderr = io.stderr ?? process.stderr;
@@ -2959,6 +2989,7 @@ export async function main(argv = process.argv.slice(2), io = {}) {
         'validate-terminal': { type: 'boolean' },
         goal: { type: 'string' },
         harness: { type: 'string' },
+        effort: { type: 'string' },
         'commit-authorized': { type: 'boolean' },
         resume: { type: 'boolean' },
         ledger: { type: 'string' },
@@ -2976,7 +3007,7 @@ export async function main(argv = process.argv.slice(2), io = {}) {
   }
   const singletonNames = [
     'repo-root', 'validate-terminal', 'goal', 'harness', 'commit-authorized', 'resume', 'ledger',
-    'routing-index',
+    'routing-index', 'effort',
   ];
   const duplicate = singletonNames.some((name) => (counts.get(name) ?? 0) > 1);
   const terminalValidation = values['validate-terminal'] === true;
@@ -2985,7 +3016,7 @@ export async function main(argv = process.argv.slice(2), io = {}) {
     && counts.get('goal') === 1 && counts.get('ledger') === 1
     && (counts.get('harness') ?? 0) === 0 && (counts.get('commit-authorized') ?? 0) === 0
     && (counts.get('resume') ?? 0) === 0 && (counts.get('routing-index') ?? 0) === 0
-    && (counts.get('standard') ?? 0) === 0
+    && (counts.get('standard') ?? 0) === 0 && (counts.get('effort') ?? 0) === 0
     && typeof values['repo-root'] === 'string' && values['repo-root'].length > 0
     && typeof values.goal === 'string' && values.goal.length > 0
     && typeof values.ledger === 'string' && values.ledger.length > 0;
@@ -2999,8 +3030,16 @@ export async function main(argv = process.argv.slice(2), io = {}) {
     && Array.isArray(values.standard) && values.standard.length > 0
     && (values.resume === true) === (typeof values.ledger === 'string');
   if (duplicate || (!validValidationShape && !validRunShape)) {
-    stderr.write('loop-engineer usage: --repo-root --validate-terminal --goal --ledger | --repo-root --goal --harness --commit-authorized --routing-index .apex/_INDEX.md --standard <path>... [--resume --ledger]\n');
+    stderr.write('loop-engineer usage: --repo-root --validate-terminal --goal --ledger | --repo-root --goal --harness --commit-authorized --routing-index .apex/_INDEX.md --standard <path>... [--effort <level>] [--resume --ledger]\n');
     return 2;
+  }
+  try {
+    assertRunnerEffort(values.harness, values.effort);
+  } catch (error) {
+    // A level that does not exist is a usage error; a harness without effort is a refusal.
+    const usage = !EFFORT_LEVELS.includes(values.effort);
+    stderr.write(`loop-engineer${usage ? ' usage' : ''}: ${error.message}\n`);
+    return usage ? 2 : 1;
   }
   if (terminalValidation) {
     try {
@@ -3028,8 +3067,13 @@ export async function main(argv = process.argv.slice(2), io = {}) {
     return 1;
   }
   try {
+    const launch = await resolveRunnerLaunch(values.harness, {
+      cwd: values['repo-root'], effort: values.effort, probe: io.launchProbe,
+    });
+    const line = launchLine(values.harness, launch);
+    if (line !== null) stderr.write(`${line}\n`);
     const result = await runLoopController(values.goal, {
-      ...cliDependencies(),
+      ...cliDependencies({ launch }),
       repoRoot: values['repo-root'],
       harness: values.harness,
       commitAuthorized: true,

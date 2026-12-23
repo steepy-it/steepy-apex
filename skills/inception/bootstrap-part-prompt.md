@@ -10,6 +10,7 @@ operation with effects: the coordinator runs those.
 ```
 Subagent (bootstrap part):
   model: most-capable  # abstract tier; the dispatcher translates the tier to a concrete model
+  effort: high
   description: "Build bootstrap part [PART] for an inception run"
   prompt: |
     You build one part of an approved project during an inception run: a project that turns an

@@ -44,6 +44,20 @@ dispatch time using your harness's available models; `most-capable` is the ladde
 open-ended "best available", and a pricier model sitting above it is never reached from a tier.
 Never hardcode a concrete model id in `explore-surface-prompt.md` or `explore-inception-prompt.md`.
 
+**Set the effort at every launch too.** This skill asks for it explicitly: pass the tier's effort as `effort` (the `Agent` tool in Claude Code) or `reasoning_effort` (`spawn_agent` in Codex). If the tool has no such parameter, launch without it.
+
+| Tier | Effort |
+|------|--------|
+| cheap | high |
+| standard | medium |
+| most-capable | high |
+
+The user's choice wins over this table. The first that applies decides:
+
+1. The user named an effort in the request: pass that one.
+2. The specialist's own file sets one (`effort`, or `model_reasoning_effort` in Codex): pass none, so the file's value stays.
+3. The phase prompt names an effort for the whole run (the runner's `--effort` option): pass that one.
+
 This flow dispatches **no reviewer subagent**: every write is prose to a stable doc, gated per item by
 the human in the Step 2.4 seeded interview (Step 2a.3 for the inception source); `validate-hub`
 (Step 3) is the deterministic net. The Explore subagent dispatched in Step 2.2 and the inception

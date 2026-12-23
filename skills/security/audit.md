@@ -29,16 +29,17 @@ For each area with tracked files, in the order confirmed in Step 3, set the plac
 
 Then, for that area:
 
-1. Dispatch the researcher with `area-researcher-prompt.md` at `model: most-capable`.
+1. Dispatch the researcher with `area-researcher-prompt.md` at `model: most-capable` and
+   `effort: high`.
 2. Validate its return: exactly the four fields, `status: DONE`, `artifact` equal to
    `[CANDIDATES_FILE]`, `changed-paths: none`, and the file exists. `DONE` is the only success
    status: any other status counts as BLOCKED, and so does any other mismatch ("malformed
    return").
 3. BLOCKED: record the area as blocked and go to the next area.
 4. `signals: candidates:0`: dispatch no verifier; the area is "no candidates".
-5. Otherwise dispatch the verifier with `area-verifier-prompt.md` at `model: most-capable`, and
-   validate its return the same way against `[VERIFIED_FILE]`. A BLOCKED verifier marks the area
-   blocked.
+5. Otherwise dispatch the verifier with `area-verifier-prompt.md` at `model: most-capable` and
+   `effort: high`, and validate its return the same way against `[VERIFIED_FILE]`. A BLOCKED
+   verifier marks the area blocked.
 6. Only then move to the next area.
 
 If a compaction drops which areas are done, redo Step 2 in `setup.md` without writing anything, and

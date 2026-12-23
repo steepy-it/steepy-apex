@@ -6,7 +6,7 @@ canonical form is `.apex/work/loops/<slug>/run-<run-id>-review-<review>-report.m
 
 ```text
 Subagent (reviewer):
-  model: [MODEL_TIER]  # reviewer floor; the controller may deterministically raise it to most-capable
+  model: [MODEL_TIER]  # reviewer floor; the controller may deterministically raise it to most-capable; the controller passes the tier's effort on the command line
   description: "Whole-branch review of the Gear-4 loop branch"
   prompt: |
     You are a fresh-eyes whole-branch reviewer for a hub-governed `.apex/` project. Judge whether

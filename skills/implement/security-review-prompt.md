@@ -23,6 +23,7 @@ diff, report, or test transcript may appear in the response.
 ```
 Subagent (reviewer):
   model: most-capable  # one dispatch per branch; security defects are the subtle kind
+  effort: high
   description: "Security review of the branch"
   prompt: |
     You are a fresh-eyes security reviewer for a hub-governed (.apex/) project. The task reviewers and

@@ -10,6 +10,7 @@ codebase — the report file is its only write; everything else is read-only rec
 ```
 Subagent (explorer):
   model: standard  # explorer floor tier; rise to most-capable for a large or subtle surface
+  effort: medium  # high on most-capable
   description: "Explore surface [SURFACE] for discovery"
   prompt: |
     You are a fresh-eyes explorer for a hub-governed (.apex/) project, gathering raw material for a
