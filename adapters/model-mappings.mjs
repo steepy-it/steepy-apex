@@ -132,15 +132,30 @@ function codexListEntries(catalogText) {
   }
 }
 
-// The visible `gpt-<version>-<family>` model with the lowest priority number;
-// the first one in the list wins a tie.
+// A longer name is no real model id, and a huge one overflows the regex stack.
+const MAX_CODEX_SLUG_LENGTH = 64;
+
+// Part by part, so 6.10 is above 6.9; a missing part counts as 0.
+function isHigherVersion(version, other) {
+  for (let i = 0; i < Math.max(version.length, other.length); i += 1) {
+    const difference = (version[i] ?? 0) - (other[i] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return false;
+}
+
+// The visible `gpt-<version>-<family>` model with the highest version. Codex's
+// own `priority` does not count; the first in the list wins between equals.
 function pickCodexModel(entries, family) {
-  const slug = new RegExp(`^gpt-\\d+(?:\\.\\d+)*-${family}$`);
+  const pattern = new RegExp(`^gpt-(\\d+(?:\\.\\d+)*)-${family}$`);
   let best;
   for (const entry of entries) {
-    if (entry?.visibility !== 'list' || !Number.isFinite(entry.priority)) continue;
-    if (typeof entry.slug !== 'string' || !slug.test(entry.slug)) continue;
-    if (best === undefined || entry.priority < best.priority) best = entry;
+    if (entry?.visibility !== 'list' || typeof entry.slug !== 'string') continue;
+    if (entry.slug.length > MAX_CODEX_SLUG_LENGTH) continue;
+    const match = pattern.exec(entry.slug);
+    if (match === null) continue;
+    const version = match[1].split('.').map(Number);
+    if (best === undefined || isHigherVersion(version, best.version)) best = { slug: entry.slug, version };
   }
   return best?.slug;
 }

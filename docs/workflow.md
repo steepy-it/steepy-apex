@@ -108,7 +108,7 @@ How a new model reaches you depends on the harness.
   steepy-apex update.
 - **The Codex runners** read Codex’s own model list (`codex debug models`) once at the start
   of a run. Among the visible `gpt-<version>-luna` and `gpt-<version>-sol` models, they take
-  the Luna and the Sol with the lowest priority number: Luna for `cheap`, Sol for `standard` and
+  the Luna and the Sol with the highest version: Luna for `cheap`, Sol for `standard` and
   `most-capable`. A new Sol can therefore run before steepy-apex has checked it. If the list
   cannot be read, or has no model of a family, the runner uses the shipped id and records why.
   The run goes on.

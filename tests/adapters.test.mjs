@@ -2245,7 +2245,7 @@ describe('model-mappings module (adapters/model-mappings.mjs)', () => {
     assert.ok(Object.isFrozen(mm.EFFORT_BY_TIER));
   });
 
-  it('picks the visible plain family model with the lowest priority from the Codex list', () => {
+  it('picks the highest visible plain version of each family from the Codex list', () => {
     const picked = mm.selectCodexTierModels(fixtureText());
     // Hidden (gpt-7.1-sol), variant (gpt-7-sol-healthcare), other family and
     // older models all stay out.
@@ -2257,18 +2257,53 @@ describe('model-mappings module (adapters/model-mappings.mjs)', () => {
     for (const tier of tiers) assert.ok(Object.isFrozen(picked.sources[tier]));
   });
 
-  it('keeps the first Codex model on a priority tie and skips unusable entries', () => {
+  it('picks the highest Codex version whatever its priority and its place in the list', () => {
+    const standardOf = (...models) => mm.selectCodexTierModels(listOf(...models)).models.standard;
+    for (const [highest, ...others] of [
+      ['gpt-7-sol', 'gpt-6.2-sol'],
+      ['gpt-8.1-sol', 'gpt-8-sol'],
+      ['gpt-6.10-sol', 'gpt-6.9-sol', 'gpt-6.2-sol'],
+      ['gpt-10-sol', 'gpt-9.9-sol'],
+      ['gpt-6.2.1-sol', 'gpt-6.2-sol', 'gpt-6.1.9-sol'],
+    ]) {
+      const older = others.map((slug, index) => entry(slug, index + 1));
+      assert.equal(standardOf(entry(highest, 99), ...older), highest);
+      assert.equal(standardOf(...older, entry(highest, 99)), highest);
+      // The priority number is not needed at all.
+      assert.equal(standardOf(...older, { slug: highest, visibility: 'list' }), highest);
+    }
+    // Two spellings of one version: the first in the list stays.
+    assert.equal(standardOf(entry('gpt-8-sol', 2), entry('gpt-8.0-sol', 1)), 'gpt-8-sol');
+  });
+
+  it('skips unusable Codex entries', () => {
     const picked = mm.selectCodexTierModels(listOf(
       null,
       'gpt-9-sol',
-      { slug: 'gpt-9-sol', visibility: 'list' },
-      entry('gpt-9-sol', '1'),
+      { slug: 9, visibility: 'list' },
+      { slug: 'gpt-9-sol' },
+      entry('gpt-9-sol', 1, 'hide'),
+      entry('gpt-9.-sol', 1),
+      entry('gpt-9-sol-healthcare', 1),
       entry('gpt-8-sol', 5),
-      entry('gpt-8.1-sol', 5),
       entry('gpt-8-luna', 5),
     ));
     assert.equal(picked.models.standard, 'gpt-8-sol');
     assert.equal(picked.models.cheap, 'gpt-8-luna');
+  });
+
+  it('skips a Codex name longer than 64 characters', () => {
+    const slugOf = (length) => `gpt-${'9'.repeat(length - 'gpt--sol'.length)}-sol`;
+    assert.equal(slugOf(64).length, 64);
+    const pick = (slug) => mm.selectCodexTierModels(listOf(entry('gpt-7-sol', 1), entry(slug, 2))).models.standard;
+    assert.equal(pick(slugOf(64)), slugOf(64));
+    assert.equal(pick(slugOf(65)), 'gpt-7-sol');
+    // Long enough to overflow the stack of the name check.
+    const huge = `gpt-9${'.9'.repeat(7_500_000)}-sol`;
+    assert.equal(pick(huge), 'gpt-7-sol');
+    const alone = mm.selectCodexTierModels(listOf(entry(huge, 1)));
+    assert.deepEqual(alone.models, tableModels);
+    assert.deepEqual(alone.sources.standard, fromTable('the list has no visible gpt-<version>-sol model'));
   });
 
   it('falls back to the table only for the family the Codex list lacks', () => {
