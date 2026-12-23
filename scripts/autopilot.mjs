@@ -70,7 +70,7 @@ import {
   writeContextManifest,
 } from './autopilot-context.mjs';
 import { assertSafeLine, assertSafeRelPath } from './sanitize.mjs';
-import { boundedProbe } from './runner-launch.mjs';
+import { assertRunnerEffort, boundedProbe, resolveRunnerLaunch } from './runner-launch.mjs';
 import { assertTimingMs, convergeProcessGroup, processGroupsSupported } from './process-group.mjs';
 import {
   classifyWorkflowStart,
@@ -417,11 +417,16 @@ export function phasePrompt(phase, specPath, correlation = {}) {
       runId: correlation.runId,
       attempt: correlation.attempt,
     }).split('\n');
+  // The user's --effort covers the whole run, so the child must pass it on.
+  const userEffort = correlation.effort === undefined
+    ? []
+    : [`The user chose effort \`${correlation.effort}\` for this whole run (\`--effort\`): pass it at every subagent launch.`];
   if (correlation.manifestPath !== undefined) {
     return [
       ...manifestReference,
       'Unattended autopilot: never ask questions or wait for a human; never push, bump versions, or open PRs.',
       `If unresolvable, append correlated \`BLOCKED\` to \`${STATUS_FILE_NAME}\`; exit non-zero.`,
+      ...userEffort,
     ].join(' ');
   }
   return [
@@ -435,6 +440,7 @@ export function phasePrompt(phase, specPath, correlation = {}) {
     `\`${STATUS_FILE_NAME}\` (in .apex/work/tasks/<spec-basename>/) and exit non-zero.`,
     ...manifestReference,
     ...identity,
+    ...userEffort,
   ].join(' ');
 }
 
@@ -1138,6 +1144,23 @@ function descriptorRouting(command, requestedTier) {
     model: null,
     reason: command.degradationReason ?? 'spawn descriptor supplied no concrete model evidence',
   };
+}
+
+// The MODEL_ROUTED fields that say where the Codex model came from and at what
+// effort the child runs. OpenCode has neither.
+function launchNoteFields({ launch, tier, effort, userEffort }) {
+  const fields = [];
+  const source = launch.modelSources?.[tier];
+  if (source) {
+    fields.push(`model-source=${source.source}`);
+    if (source.reason) fields.push(`model-source-reason="${source.reason}"`);
+  }
+  if (effort) {
+    fields.push(`effort=${effort}`, `effort-source=${userEffort === undefined ? 'tier' : 'option'}`);
+  } else if (launch.effortReason) {
+    fields.push('effort=none', `effort-reason="${launch.effortReason}"`);
+  }
+  return fields.map((field) => ` ${field}`).join('');
 }
 
 // JSONC tolerance for opencode config candidates: an opencode install accepts
@@ -1876,6 +1899,13 @@ export async function runConductor(specPath, opts = {}) {
     return 1;
   }
 
+  try {
+    assertRunnerEffort(contract.harness, opts.effort);
+  } catch (err) {
+    console.error(`autopilot: refusing to drive ${absSpec}: ${err.message}`);
+    return 1;
+  }
+
   const platform = opts.platform ?? process.platform;
   if (!processGroupsSupported(platform)) {
     console.error(
@@ -2089,6 +2119,12 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
       `run-id=${runId} quarantine=${relative(cwd, recovered.quarantine)} pid=${recovered.pid}`);
   }
 
+  // Read once per invocation, so every phase launches with the same settings and
+  // a resumed run reads them again.
+  const launch = completedPrefix < PHASES.length
+    ? await resolveRunnerLaunch(contract.harness, { cwd, effort: opts.effort, probe: opts.launchProbe })
+    : null;
+
   for (const [index, phase] of PHASES.entries()) {
     if (index < completedPrefix) continue;
 
@@ -2164,20 +2200,22 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
       console.error(`autopilot: ${line}`);
     }
 
-    const prompt = phasePrompt(phase, absSpec, { runId, attempt, manifestPath });
+    const prompt = phasePrompt(phase, absSpec, { runId, attempt, manifestPath, effort: opts.effort });
     // OpenCode is the one harness with no built-in tier table: when the
     // effective model pin resolves to a mapped provider, the conductor
     // supplies the shared tier record; otherwise no modelMappings key is
-    // passed and the declared-degradation path stands.
+    // passed and the declared-degradation path stands. Codex takes the record
+    // read from its own model list.
     const modelMappings = contract.harness === 'opencode'
       ? opencodeProviderModelMappings(cwd, opts.opencodeConfig)
-      : undefined;
+      : launch.modelMappings;
     let command;
     try {
       command = commandFor(contract.harness, prompt, {
         displayName,
         modelTier: route.modelTier,
         ...(modelMappings === undefined ? {} : { modelMappings }),
+        ...(launch.effort === undefined ? {} : { effort: launch.effort }),
       });
     } catch (err) {
       appendStatus(
@@ -2212,12 +2250,15 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
 
     const routing = descriptorRouting(command, route.modelTier);
     const model = routing.model ?? 'harness-default';
+    const launchFields = launchNoteFields({
+      launch, tier: route.modelTier, effort: command.effort, userEffort: opts.effort,
+    });
     const routedLine = appendStatus(
       cwd,
       statusPath,
       'CONDUCTOR',
       'MODEL_ROUTED',
-      `${identity} requested-tier=${route.modelTier} manifest=${manifestResult.path} manifest-bytes=${manifestResult.bytes} model-selection=${routing.selection} model=${model} evidence=${route.evidence}${routing.reason ? ` reason=${routing.reason}` : ''}`,
+      `${identity} requested-tier=${route.modelTier} manifest=${manifestResult.path} manifest-bytes=${manifestResult.bytes} model-selection=${routing.selection} model=${model} evidence=${route.evidence}${launchFields}${routing.reason ? ` reason=${routing.reason}` : ''}`,
     );
     console.log(`autopilot: ${routedLine}`);
     if (routing.selection === 'degraded') {
@@ -2432,12 +2473,12 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
   try {
     parsed = parseArgs({
       args: argv, allowPositionals: true, strict: true,
-      options: { 'resume-input': { type: 'string', multiple: true } },
+      options: { effort: { type: 'string' }, 'resume-input': { type: 'string', multiple: true } },
     });
     if (parsed.positionals.length !== 1) throw new Error('expected exactly one spec-path argument');
   } catch (err) {
     console.error(`autopilot: ${err.message}`);
-    console.error('usage: node scripts/autopilot.mjs <spec-path> [--resume-input <exact-path>]...');
+    console.error('usage: node scripts/autopilot.mjs <spec-path> [--effort <level>] [--resume-input <exact-path>]...');
     return 1;
   }
   const [specPath] = parsed.positionals;
@@ -2452,7 +2493,12 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
     console.error(`autopilot: spec not found: ${absSpec}`);
     return 1;
   }
-  return runConductor(absSpec, { ...opts, cwd, resumeInputs: parsed.values['resume-input'] ?? opts.resumeInputs });
+  return runConductor(absSpec, {
+    ...opts,
+    cwd,
+    effort: parsed.values.effort ?? opts.effort,
+    resumeInputs: parsed.values['resume-input'] ?? opts.resumeInputs,
+  });
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
