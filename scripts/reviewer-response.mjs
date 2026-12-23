@@ -111,7 +111,7 @@ export function beginReview(root, state, input) {
 }
 function candidateResponse(text, config) {
   const value = decodeReviewerResponse(text, config.format ?? 'text');
-  if (!/^(?:none|[A-Za-z0-9][A-Za-z0-9:._-]*(?:, [A-Za-z0-9][A-Za-z0-9:._-]*)*)$/.test(value.signals)) throw new Error('invalid reviewer signals');
+  if (!/^(?:none|[A-Za-z0-9][A-Za-z0-9:._-]*(?:, ?[A-Za-z0-9][A-Za-z0-9:._-]*)*)$/.test(value.signals)) throw new Error('invalid reviewer signals');
   if (value.artifact !== (value.status === 'ISSUES_FOUND' ? config.issues : config.report)) throw new Error('wrong reviewer artifact');
   // v2 paths are an observation owned by this gate. outcome() accepts this
   // semantic candidate only after independently proving source immutability.

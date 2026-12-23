@@ -170,7 +170,7 @@ function parseResponse(response, config, report, priorSignals = []) {
   keys(value, ['status', 'artifact', 'signals'], 'task response');
   if (!['DONE', 'DONE_WITH_CONCERNS', 'BLOCKED', 'NEEDS_CONTEXT'].includes(value.status) || value.artifact !== config.report) throw new Error('invalid task response status or artifact');
   const signals = Array.isArray(value.signals) && config.format === 'json' ? value.signals
-    : typeof value.signals === 'string' ? value.signals === 'none' ? [] : value.signals.split(', ') : null;
+    : typeof value.signals === 'string' ? value.signals === 'none' ? [] : value.signals.split(/, ?/) : null;
   if (!signals || signals.some((signal) => typeof signal !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9:._-]*$/.test(signal) || signal === 'none')
     || new Set(signals).size !== signals.length) throw new Error('invalid task response signals');
   const discovery = signals.includes('discovery:unplanned');

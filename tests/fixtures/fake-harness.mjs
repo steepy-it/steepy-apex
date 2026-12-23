@@ -192,15 +192,13 @@ function completionEventLines() {
       });
     }
     if (harness === 'opencode') {
-      // `opencode run --format json` completes with a step_finish whose `tokens`
-      // ledger carries the session's cumulative totals (`total`, `cache.read`)
-      // and per-step deltas (`input`, `output`). No usage means a bare stop
-      // marker: the conductor reports the missing-usage degradation, never zero.
+      // `opencode run --format json` ends each turn with a step_finish whose
+      // `tokens` are that step's own. No usage means a bare stop marker: the
+      // conductor reports the missing-usage degradation, never zero.
       if (usage === null) {
         return JSON.stringify({ type: 'step_finish', sessionID: sessionId, part: { type: 'step-finish', reason: 'stop', sessionID: sessionId } });
       }
       const tokens = {
-        total: usage.total_tokens ?? (usage.input_tokens ?? 0) + (usage.output_tokens ?? 0),
         input: usage.input_tokens ?? 0,
         output: usage.output_tokens ?? 0,
         reasoning: 0,

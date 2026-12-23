@@ -1,5 +1,28 @@
 # Changelog
 
+## v1.6.0 (2026-12-23)
+
+- steepy-apex now runs on OpenCode 2, and needs it. OpenCode 1 cannot load this version: there,
+  stay on v1.5.1. OpenCode users change a few lines of `opencode.json` once; see
+  [the upgrade steps](docs/installation.md#to-v160-opencode-2). Nothing changes in the hub, or for
+  the other agents.
+- In OpenCode, the `steepy-cheap`, `steepy-standard` and `steepy-most-capable` subagents now follow
+  the provider of the session that launches them. Two sessions on different providers in the same
+  folder each get their own models.
+- The autopilot and Gear-4 runners start every OpenCode run on its own temporary server, so they do
+  not touch the OpenCode you have open, and they wait for the subagents that OpenCode 2 runs in the
+  background.
+- `check` reads the OpenCode model list without leaving the OpenCode service running.
+- In every agent, an autopilot run no longer stops when a reviewer or an implementer separates its
+  signals with a comma and no space, as in `review:clean,tests:green`. A Gear-4 loop accepts the
+  same in the list of changed files. Before, that ended the loop for good.
+- Checked on 2026-12-23 with OpenCode 2.6.7 on macOS and the model
+  `opencode/deepseek-v4.1-flash-free`: `check` and a background specialist, also in the interactive
+  window; a full autopilot run, resumed twice, up to `READY_FOR_PR`; four Gear-4 loops up to
+  `GOAL_REACHED`. The three tier subagents were checked on OpenCode 2.6.7 with a simulated model,
+  not with a real Anthropic or OpenAI one. Resuming an interrupted Gear-4 loop on OpenCode 2 was
+  not tried.
+
 ## v1.5.1 (2026-12-23)
 
 - The autopilot and Gear-4 runners now use the newest Sol and Luna that Codex lists, without a

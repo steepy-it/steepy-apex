@@ -2675,7 +2675,7 @@ test('live-observability docs lock the bridge boundary, safe logging contract, a
   for (const required of [
     'claude -p <prompt> --dangerously-skip-permissions --allowedTools Task,Bash,Glob,Grep,Read,Edit,Write,TodoWrite,Skill --output-format stream-json --verbose --forward-subagent-text --name <display-name>',
     'codex exec --dangerously-bypass-approvals-and-sandbox --color never --json <prompt>',
-    'opencode run --auto --format json --title <display-name> <prompt>',
+    'opencode run --standalone --auto --format json --title <display-name> <prompt>',
   ]) {
     assert.ok(architecture.includes(required), `architecture must show the complete mapped command: ${required}`);
   }

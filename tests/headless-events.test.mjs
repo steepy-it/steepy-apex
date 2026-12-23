@@ -170,7 +170,7 @@ describe('headless event decoder', () => {
 
   it('decodes each OpenCode step-finish as a provider-step measurement with distinct retransmission identity', () => {
     const source = lines('opencode.jsonl');
-    const opencodeContext = context('opencode', 'stdout', '1.18.27');
+    const opencodeContext = context('opencode', 'stdout', '2.6.7');
     const ignoredStart = decodeHeadlessEvent(source[0], opencodeContext);
     assert.equal(ignoredStart.disposition, 'ignored');
     assert.equal(ignoredStart.reason, 'step-start-plumbing');
@@ -190,6 +190,7 @@ describe('headless event decoder', () => {
     assert.equal(toolFailed.actor, 'tool');
     assert.equal(toolFailed.metadata.toolName, 'edit');
     assert.equal(toolFailed.metadata.status, 'error');
+    assert.equal(toolFailed.summary, 'permission denied');
     const firstStep = decoded(source[4], opencodeContext);
     assert.equal(firstStep.event, 'usage.observed');
     assert.deepEqual(firstStep.usage, {
@@ -198,7 +199,6 @@ describe('headless event decoder', () => {
       reasoningTokens: 89,
       cacheReadTokens: 2304,
       cacheWriteTokens: 0,
-      totalTokens: 10023,
       cost: 0.0011156712,
     });
     const completion = decoded(source[5], opencodeContext);
@@ -209,7 +209,6 @@ describe('headless event decoder', () => {
       reasoningTokens: 0,
       cacheReadTokens: 236416,
       cacheWriteTokens: 0,
-      totalTokens: 236937,
       cost: 0.0007760648,
     });
     assert.notEqual(firstStep.metadata.observationFingerprint, completion.metadata.observationFingerprint);
@@ -228,15 +227,27 @@ describe('headless event decoder', () => {
       assert.deepEqual(event.metadata.observationScope, {
         kind: 'session', sessionId: part.sessionID,
       });
-      assert.equal(event.metadata.providerVersion, '1.18.27');
+      assert.equal(event.metadata.providerVersion, '2.6.7');
     }
-    assert.equal(decoded(source[6], opencodeContext).event, 'failed');
+    const failure = decoded(source[6], opencodeContext);
+    assert.equal(failure.event, 'failed');
+    assert.equal(failure.summary, 'request failed');
+  });
+
+  it('ignores OpenCode progress notes without calling them unknown events', () => {
+    const notes = lines('opencode.jsonl').slice(7);
+    assert.deepEqual(notes.map((line) => JSON.parse(line).type), ['reasoning', 'retry', 'background_wait']);
+    for (const line of notes) {
+      const result = decodeHeadlessEvent(line, context('opencode', 'stdout', '2.6.7'));
+      assert.equal(result.disposition, 'ignored');
+      assert.equal(result.reason, 'progress-plumbing');
+    }
   });
 
   it('keeps unversioned and mismatched OpenCode usage as observations without additive scope', () => {
     const line = lines('opencode.jsonl')[4];
     const missing = decoded(line, context('opencode'));
-    const mismatched = decoded(line, context('opencode', 'stdout', '1.18.26'));
+    const mismatched = decoded(line, context('opencode', 'stdout', '1.18.27'));
 
     for (const event of [missing, mismatched]) {
       assert.equal(event.event, 'usage.observed');
@@ -245,14 +256,14 @@ describe('headless event decoder', () => {
       assert.equal(Object.hasOwn(event.metadata, 'measurementScope'), false);
     }
     assert.equal(Object.hasOwn(missing.metadata, 'providerVersion'), false);
-    assert.equal(mismatched.metadata.providerVersion, '1.18.26');
+    assert.equal(mismatched.metadata.providerVersion, '1.18.27');
   });
 
   it('identifies intermediate OpenCode observations even when the provider supplies no usage', () => {
     const event = decoded(JSON.stringify({
       type: 'step_finish', sessionID: 'ses-no-usage',
       part: { type: 'step-finish', reason: 'tool-calls', sessionID: 'ses-no-usage', messageID: 'msg-1', id: 'prt-1' },
-    }), context('opencode', 'stdout', '1.18.27'));
+    }), context('opencode', 'stdout', '2.6.7'));
     assert.equal(event.event, 'usage.observed');
     assert.equal(Object.hasOwn(event, 'usage'), false);
     assert.match(event.metadata.observationFingerprint, /^sha256:[0-9a-f]{64}$/);
@@ -265,7 +276,7 @@ describe('headless event decoder', () => {
       sessionID: 'ses-no-usage',
       part: { type: 'step-finish', reason: 'stop', sessionID: 'ses-no-usage' },
     });
-    const completion = decoded(line, context('opencode', 'stdout', '1.18.27'));
+    const completion = decoded(line, context('opencode', 'stdout', '2.6.7'));
 
     assert.equal(completion.event, 'completed');
     assert.equal(Object.hasOwn(completion, 'usage'), false);
@@ -376,7 +387,7 @@ describe('headless event decoder', () => {
         part: {
           type: 'tool',
           tool: 'bash',
-          callID: 'call_00_pending',
+          id: 'call_00_pending',
           state: { status: 'pending', input: { command: 'npm test' } },
         },
       }),

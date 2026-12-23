@@ -163,6 +163,7 @@ function executionDependencies({
   reviews = ['approved'],
   reviewStatuses = [],
   runnerStatuses = [],
+  pathSeparator = ', ',
 } = {}) {
   const routing = writeSingleRoute(repoRoot);
   const calls = [];
@@ -204,7 +205,7 @@ function executionDependencies({
         const output = [
           `status: ${status}`,
           `artifact: ${context.reportPath}`,
-          `changed-paths: ${paths.length === 0 ? 'none' : paths.join(', ')}`,
+          `changed-paths: ${paths.length === 0 ? 'none' : paths.join(pathSeparator)}`,
           'signals: none',
         ].join('\n');
         return { status: 0, output: `${output}\n`, raw: `{"attempt":${context.attempt}}\n`, readable: `${output}\n` };
@@ -2262,6 +2263,42 @@ test('reviewer envelope accepts only the exact DONE status promised by its promp
   }
 });
 
+test('changed paths may be separated by a comma with or without a space, and must still match Git', async () => {
+  const two = ['scripts/first.mjs', 'scripts/second.mjs'];
+  for (const [pathSeparator, paths, observed, reached] of [
+    [', ', two, two, true],
+    [',', two, two, true],
+    [', ', ['scripts/a,b.mjs'], ['scripts/a,b.mjs'], true],
+    [',', two, ['scripts/first.mjs'], false],
+    [',', ['scripts/first.mjs'], two, false],
+    [' ', two, two, false],
+  ]) {
+    const label = `${paths.join(pathSeparator)} against ${observed.join(' + ')}`;
+    const repo = fixture();
+    try {
+      writeWorkPath(repo, GOAL_PATH, goalText(), { expect: 'goal', family: 'goal' });
+      const deps = executionDependencies({
+        repoRoot: repo,
+        verifierResults: [
+          { status: 1, stdout: 'red\n', stderr: '' }, { status: 0, stdout: 'green\n', stderr: '' },
+          { status: 0, stdout: 'green\n', stderr: '' },
+        ],
+        changedPaths: [paths],
+        pathSeparator,
+      });
+      const changed = deps.options.git.changedPaths;
+      deps.options.git.changedPaths = (...args) => (changed(...args).length === 0 ? [] : [...observed]);
+      const result = await runLoopController(GOAL_PATH, deps.options);
+      assert.equal(result.status === 'HALTED', !reached, label);
+      const events = parseWorkflowJsonl(readWorkPath(repo, EVENTS_PATH, { family: 'events' }));
+      if (reached) assert.deepEqual(events.find(({ event }) => event === 'CHILD_COMPLETED').changedPaths, observed, label);
+      else assert.match(events.at(-1).reason, /do not match the controller Git observation/, label);
+    } finally {
+      rmSync(repo, { recursive: true, force: true });
+    }
+  }
+});
+
 test('real Git ownership snapshot refuses same-path byte drift before destructive discard', async () => {
   const repo = fixture();
   try {
@@ -3381,6 +3418,47 @@ test('streaming retains only bounded terminal correlation while durable raw evid
     assert.equal(exercisedBackpressure, true);
     assert.ok(result.retainedBytes <= 64 * 1024, String(result.retainedBytes));
     assert.ok(statSync(join(repo, rawPath)).size > 96 * 1024);
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+});
+
+test('an OpenCode run that waits for background subagents answers with its last complete turn', async () => {
+  const event = (type, part = {}) => ({ type, part });
+  const start = event('step_start');
+  const text = (value) => event('text', { text: value });
+  const stop = event('step_finish', { reason: 'stop' });
+  const toolCalls = event('step_finish', { reason: 'tool-calls' });
+  const wait = { type: 'background_wait', jobs: [] };
+  const cases = [
+    ['one turn', [start, text('answer'), stop], 'answer'],
+    ['text before a tool call', [start, text('answer'), toolCalls, start, stop], 'answer'],
+    ['two turns', [start, text('launched'), stop, wait, start, text('answer'), stop], 'answer'],
+    ['a silent last turn', [start, text('launched'), stop, start, stop], ''],
+    ['a turn left open', [start, text('launched'), stop, start, text('partial')], ''],
+    ['a turn reopened by a tool call', [start, text('launched'), stop, start, text('partial'), toolCalls], ''],
+    ['a duplicated stop', [start, text('answer'), stop, stop], ''],
+    ['no stop', [start, text('answer')], ''],
+  ];
+  const repo = fixture();
+  try {
+    for (const [index, [label, events, expected]] of cases.entries()) {
+      const base = `.apex/work/loops/2026-09-03-demo-loop/run-${RUN_ID}-attempt-${index + 1}`;
+      const script = `process.stdout.write(${JSON.stringify(events.map((line) => `${JSON.stringify(line)}\n`).join(''))});`;
+      const result = await runStreamingHeadlessDescriptor(
+        { cmd: process.execPath, args: ['-e', script] },
+        'opencode',
+        repo,
+        {
+          rawPath: `${base}.raw.jsonl`,
+          readablePath: `${base}.log`,
+          liveStdout: { write() { return true; } },
+          liveStderr: { write() { return true; } },
+        },
+      );
+      assert.equal(result.status, 0, label);
+      assert.equal(result.output, expected, label);
+    }
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }

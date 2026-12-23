@@ -99,7 +99,7 @@ The skill asks your harness what it really has when the run starts, and degrades
 |---|---|---|---|
 | Claude Code | Available; research and bootstrap parts can run as children. | Available. | Per session and permission settings. |
 | Codex | Host-dependent; inline when the host offers no dispatch. | Plain-prose questions when the host has no question tool. | Per sandbox and approval settings. |
-| OpenCode | Available through its task tool. | Plain text: one question, numbered options. | Per host configuration. |
+| OpenCode | Available through its `subagent` tool; subagents run in the background. | Plain text: one question, numbered options. | Per host configuration. |
 | Pi | None; the work runs inline with a declared degradation. | Plain text: one question, numbered options. | Per host configuration. |
 | DeepSeek Harness | None wired; the work runs inline with a declared degradation. | Plain prose: one question, numbered options. | Per host configuration. |
 | Antigravity CLI | Antigravity's own subagents, not verified from our skills; inline otherwise. | Plain prose: one question, numbered options. | Per host permission settings. |
