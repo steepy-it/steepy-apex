@@ -252,10 +252,10 @@ test('portable root and bootstrap sources are model-generic, while the routing i
   assert.doesNotMatch(index, /\b(?:pi|dsh)\b[^\n]*(?:runner|--)/i, 'the routing index must not invent Pi/DSH runner declarations');
 });
 
-test('Pi and DeepSeek structural canaries report runner-unavailable without a live harness', () => {
+test('Pi, DeepSeek, and Antigravity structural canaries report runner-unavailable without a live harness', () => {
   const temp = mkdtempSync(join(tmpdir(), 'steepy-canary-unavailable-'));
   try {
-    for (const harness of ['pi', 'deepseek']) {
+    for (const harness of ['pi', 'deepseek', 'antigravity']) {
       const output = join(temp, `${harness}.json`);
       const result = spawnSync(
         process.execPath,
@@ -293,6 +293,7 @@ test('live canary rows bind product identity and scope descriptor PASS to nonce 
   assert.match(driver, /descriptor-nonce-response/);
   assert.doesNotMatch(driver, /RUNNABLE_HARNESSES\s*=\s*new Set\([^)]*['"]pi['"]/);
   assert.doesNotMatch(driver, /RUNNABLE_HARNESSES\s*=\s*new Set\([^)]*['"]deepseek['"]/);
+  assert.doesNotMatch(driver, /RUNNABLE_HARNESSES\s*=\s*new Set\([^)]*['"]antigravity['"]/);
 });
 
 test('OpenCode local-checkout instructions retain a complete relocated package and its documented entry loads', async () => {

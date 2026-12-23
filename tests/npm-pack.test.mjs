@@ -65,6 +65,14 @@ test('npm tarball includes the Codex plugin manifest', () => {
   assertPacked(['.codex-plugin/plugin.json']);
 });
 
+test('npm tarball includes the Antigravity manifest, its plugin-root hooks.json and the steepy-plan alias', () => {
+  assertPacked([
+    '.antigravity-plugin/plugin.json',
+    'hooks.json',
+    'adapters/antigravity/skills/steepy-plan/SKILL.md',
+  ]);
+});
+
 test('npm tarball includes the Codex plugin visual assets', () => {
   assertPacked(['assets/plugin-icon.png', 'assets/plugin-icon.svg']);
 });

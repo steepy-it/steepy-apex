@@ -79,7 +79,7 @@ test('lock (a): zero CLAUDE_ references under skills/** (canonical core must be 
     total,
     0,
     `skills/** must contain zero CLAUDE_* references — the canonical core is shared ` +
-      `across Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness (.apex/conventions.md, ` +
+      `across Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI (.apex/conventions.md, ` +
       `"Multi-harness distribution"); found ${total} occurrence(s) across ${offenders.length} file(s):\n` +
       offenders.join('\n')
   );

@@ -11,9 +11,12 @@ import { withProjectScaffoldLock } from './project-scaffold.mjs';
 import { writeAllSync } from './write-all.mjs';
 export { SEMVER_RE } from './version-policy.mjs';
 
-const MANIFEST_FILES = ['package.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
+const MANIFEST_FILES = ['package.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.antigravity-plugin/plugin.json'];
 export const TRANSACTION_FILE = '.steepy-version-transaction.json';
 const MAX_MANIFEST_BYTES = 1024 * 1024;
+// The journal stores every manifest twice (before and after) as base64, 4 * ceil(n / 3) bytes each,
+// plus a small allowance for the other journal fields.
+const MAX_JOURNAL_BYTES = 4 * Math.ceil(MAX_MANIFEST_BYTES / 3) * 2 * MANIFEST_FILES.length + 4096;
 const USAGE = 'steepy bump-version: usage: node scripts/bump-version.mjs <patch|minor|major|X.Y.Z> | --check';
 
 // Deliberately narrower than full SemVer; explicit targets must increase.
@@ -136,7 +139,7 @@ export function readManifestVersions(rootDir) {
 }
 
 // Single-file public helper; applyBump supplies a prevalidated complete-set stage.
-// This is per-file atomic replacement, never a three-file atomicity claim.
+// This is per-file atomic replacement, never a multi-file atomicity claim.
 export function writeManifestVersion(filePath, newVersion, { stagePath } = {}) {
   const before = readOrdinary(filePath);
   const oldVersion = manifestValue(before.bytes).version;
@@ -176,7 +179,7 @@ function validateTransaction(transaction) {
   if (!exactKeys(transaction, ['schemaVersion', 'id', 'kind', 'target', 'manifests'])
     || transaction.schemaVersion !== 1 || typeof transaction.id !== 'string'
     || !/^[a-f0-9]{32}$/.test(transaction.id)
-    || !Array.isArray(transaction.manifests) || transaction.manifests.length !== 3) {
+    || !Array.isArray(transaction.manifests) || transaction.manifests.length !== MANIFEST_FILES.length) {
     throw new Error('invalid pending version transaction');
   }
   parseVersion(transaction.target);
@@ -251,7 +254,7 @@ function applyLocked(root, kind, checkpoint) {
   let transaction;
   let journalSnapshot;
   if (statOrNull(journal) !== null) {
-    journalSnapshot = readOrdinary(journal, MAX_MANIFEST_BYTES * 9);
+    journalSnapshot = readOrdinary(journal, MAX_JOURNAL_BYTES);
     transaction = validateTransaction(JSON.parse(journalSnapshot.bytes.toString('utf8')));
     if (kind !== transaction.kind && kind !== transaction.target) {
       throw new Error('pending version transaction must finish its recorded target');
@@ -278,21 +281,21 @@ function applyLocked(root, kind, checkpoint) {
     if (statOrNull(journal) !== null) throw new Error('version transaction publication conflict');
     renameSync(stagingJournal, journal);
     syncDirectory(root);
-    journalSnapshot = readOrdinary(journal, MAX_MANIFEST_BYTES * 9);
+    journalSnapshot = readOrdinary(journal, MAX_JOURNAL_BYTES);
     checkpoint({ phase: 'journal-durable' });
   }
-  assertBytesMode(readOrdinary(journal, MAX_MANIFEST_BYTES * 9), journalSnapshot.bytes, journalSnapshot.mode);
+  assertBytesMode(readOrdinary(journal, MAX_JOURNAL_BYTES), journalSnapshot.bytes, journalSnapshot.mode);
   let states = currentStates(root, transaction);
-  for (let index = 0; index < 3; index += 1) {
+  for (let index = 0; index < MANIFEST_FILES.length; index += 1) {
     if (states[index] === 'before') ensureStage(root, transaction, index, checkpoint);
   }
   // Stage the complete remaining set before the first publication.
-  for (let index = 0; index < 3; index += 1) {
+  for (let index = 0; index < MANIFEST_FILES.length; index += 1) {
     if (states[index] === 'after') continue;
     checkpoint({ phase: 'before-publish', index });
-    assertBytesMode(readOrdinary(journal, MAX_MANIFEST_BYTES * 9), journalSnapshot.bytes, journalSnapshot.mode);
+    assertBytesMode(readOrdinary(journal, MAX_JOURNAL_BYTES), journalSnapshot.bytes, journalSnapshot.mode);
     states = currentStates(root, transaction);
-    for (let pending = index; pending < 3; pending += 1) {
+    for (let pending = index; pending < MANIFEST_FILES.length; pending += 1) {
       if (states[pending] === 'before') {
         const row = transaction.manifests[pending];
         assertBytesMode(readOrdinary(stagePath(root, transaction, pending)), decodeBytes(row.after), row.mode);
@@ -308,7 +311,7 @@ function applyLocked(root, kind, checkpoint) {
   if (!currentStates(root, transaction).every((state) => state === 'after')) {
     throw new Error('version transaction remains incomplete');
   }
-  assertBytesMode(readOrdinary(journal, MAX_MANIFEST_BYTES * 9), journalSnapshot.bytes, journalSnapshot.mode);
+  assertBytesMode(readOrdinary(journal, MAX_JOURNAL_BYTES), journalSnapshot.bytes, journalSnapshot.mode);
   // A target may already match after recovery or an equivalent external write.
   // Remove only validated transaction-owned stages; never delete unknown bytes.
   const redundantStages = transaction.manifests.flatMap((row, index) => {

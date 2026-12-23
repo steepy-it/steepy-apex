@@ -18,7 +18,7 @@
   row matches the task (zero matches → core only).
 - **Routing table** — the table in `_INDEX.md` mapping surface to standard + agent.
 - **Drift** — divergence between the docs the AI reads and the actual code.
-- **Adapter** — the Claude-specific glue (the Stop hook) around the portable linter.
+- **Adapter** — the host-specific glue (the Stop hook) around the portable linter.
   Overloaded: architecture-review notes sometimes use *adapter* in the seam sense
   (a thing satisfying an interface); that meaning is local to those notes.
 - **Harness adapter** — a thin, dependency-free integration module under `adapters/`
@@ -34,11 +34,15 @@
 - **Canonical skill source** — the single `skills/` tree served verbatim to every
   harness; no second in-repo skill copy may exist. Adapters and manifests are wiring,
   not copies.
+- **Skill alias** — a stub that gives a canonical skill another name on one harness that
+  reserves the original name (Antigravity: `/steepy-plan`). It points to the canonical
+  file and holds no rule, so it is wiring, not a second skill copy.
 - **Open SKILL.md subset** — the frontmatter fields the harnesses that parse SKILL.md
-  natively (Claude Code, Codex, OpenCode, Pi) read: `name` + `description`. Claude-only
-  extras (`user-invocable`, `argument-hint`) ride along only while verified tolerated by
-  the other three (Codex, OpenCode, Pi). DeepSeek Harness parses no frontmatter at all —
-  the whole file reaches the model as opaque prose — so neither claim applies to it.
+  natively (Claude Code, Codex, OpenCode, Pi, Antigravity) read: `name` + `description`.
+  Claude-only extras (`user-invocable`, `argument-hint`) ride along only while verified
+  tolerated by the other four (Codex, OpenCode, Pi, Antigravity). DeepSeek Harness parses no
+  frontmatter at all — the whole file reaches the model as opaque prose — so neither claim
+  applies to it.
 - **Step file** — a co-located Markdown file that a skill's `## Procedure` step map names
   (e.g. `skills/implement/task-loop.md`). It holds one stretch of the procedure and is read
   in full at the step that needs it. Only SKILL.md is meant to stay in context for a whole
@@ -56,7 +60,9 @@
   implicitly to child agents.
 - **Manual handoff envelope** — the human-mediated transport for the same phase inputs,
   outputs, status, and provenance semantics used by autopilot. It is model-enforced from
-  the active handoff rather than backed by a manifest, parser, or validator.
+  the active handoff rather than backed by a manifest, parser, or validator. Its `next:`
+  carries the plugin name (`steepy-apex/<phase>`) so it also works alone in another agent;
+  artifact headers keep the plain phase.
 - **Workflow artifact state** — the lifecycle of a phase artifact: `DRAFT` while its
   producer is still writing or checking it, `READY` after the producer has recorded its
   inputs and verified it, and `CONSUMED` after the authorized next phase records the
@@ -273,8 +279,8 @@
 - **Release** — a version bump merged to main plus its automatic `vX.Y.Z` tag and GitHub
   Release, created idempotently by the `Release` workflow; see [Conventions](conventions.md)
   → "Versioning & release".
-- **Version bump** — the commit updating all three manifests in lockstep (`package.json` +
-  `.claude-plugin/plugin.json` + `.codex-plugin/plugin.json`, via `scripts/bump-version.mjs`)
+- **Version bump** — the commit updating all four manifests in lockstep (`package.json` +
+  `.claude-plugin/plugin.json` + `.codex-plugin/plugin.json` + `.antigravity-plugin/plugin.json`, via `scripts/bump-version.mjs`)
   plus the matching `CHANGELOG.md` section; made in-branch at PR time (`review` skill) or
   on main via the push-guard prompt.
 - **Tier agents** — the registered OpenCode subagent trio `steepy-cheap` /

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyBump, bumpVersion, checkVersions, main } from '../scripts/bump-version.mjs';
 
-const manifestPaths = ['package.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json'];
+const manifestPaths = ['package.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.antigravity-plugin/plugin.json'];
 const transactionFile = '.steepy-version-transaction.json';
 const bumpModule = new URL('../scripts/bump-version.mjs', import.meta.url).href;
 const manifestSnapshot = (root) => manifestPaths.map((rel) => {
@@ -28,8 +28,8 @@ function crashBump(root, phase, index = -1) {
 // formatting assertions are meaningful. Always torn down in a finally block: the brief
 // requires tests to leave no temp dirs behind. codexPluginVersion defaults to
 // pluginVersion so callers that only care about the package.json-vs-plugin.json split
-// don't need to know about the third manifest.
-function makeFixture({ pkgVersion = '1.2.3', pluginVersion = '1.2.3', codexPluginVersion = pluginVersion } = {}) {
+// don't need to know about the later manifests; antigravityPluginVersion does the same.
+function makeFixture({ pkgVersion = '1.2.3', pluginVersion = '1.2.3', codexPluginVersion = pluginVersion, antigravityPluginVersion = pluginVersion } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'steepy-bump-'));
   writeFileSync(
     join(root, 'package.json'),
@@ -44,6 +44,11 @@ function makeFixture({ pkgVersion = '1.2.3', pluginVersion = '1.2.3', codexPlugi
   writeFileSync(
     join(root, '.codex-plugin', 'plugin.json'),
     JSON.stringify({ name: 'demo', version: codexPluginVersion }, null, 2) + '\n',
+  );
+  mkdirSync(join(root, '.antigravity-plugin'), { recursive: true });
+  writeFileSync(
+    join(root, '.antigravity-plugin', 'plugin.json'),
+    JSON.stringify({ name: 'demo', version: antigravityPluginVersion }, null, 2) + '\n',
   );
   return root;
 }
@@ -102,7 +107,7 @@ test('bumpVersion: strict versions, increasing targets and safe arithmetic', () 
   assert.equal(bumpVersion('9.99.99', 'major'), '10.0.0');
 });
 
-test('main: patch bump updates all three manifests, preserves 2-space indent + trailing newline, prints old -> new', () => {
+test('main: patch bump updates all four manifests, preserves 2-space indent + trailing newline, prints old -> new', () => {
   const root = makeFixture({ pkgVersion: '1.2.3', pluginVersion: '1.2.3' });
   try {
     const { code, out } = captureMain(['patch'], root);
@@ -110,9 +115,11 @@ test('main: patch bump updates all three manifests, preserves 2-space indent + t
     assert.equal(readVersion(root, 'package.json'), '1.2.4');
     assert.equal(readVersion(root, '.claude-plugin/plugin.json'), '1.2.4');
     assert.equal(readVersion(root, '.codex-plugin/plugin.json'), '1.2.4');
+    assert.equal(readVersion(root, '.antigravity-plugin/plugin.json'), '1.2.4');
     assert.match(out, /package\.json: 1\.2\.3 -> 1\.2\.4/);
     assert.match(out, /\.claude-plugin\/plugin\.json: 1\.2\.3 -> 1\.2\.4/);
     assert.match(out, /\.codex-plugin\/plugin\.json: 1\.2\.3 -> 1\.2\.4/);
+    assert.match(out, /\.antigravity-plugin\/plugin\.json: 1\.2\.3 -> 1\.2\.4/);
 
     const pkgText = readFileSync(join(root, 'package.json'), 'utf8');
     assert.ok(pkgText.endsWith('\n') && !pkgText.endsWith('\n\n'), 'trailing newline preserved, not duplicated');
@@ -132,18 +139,20 @@ test('main: minor and major bumps', () => {
     assert.equal(readVersion(rootMinor, 'package.json'), '1.3.0');
     assert.equal(readVersion(rootMinor, '.claude-plugin/plugin.json'), '1.3.0');
     assert.equal(readVersion(rootMinor, '.codex-plugin/plugin.json'), '1.3.0');
+    assert.equal(readVersion(rootMinor, '.antigravity-plugin/plugin.json'), '1.3.0');
 
     captureMain(['major'], rootMajor);
     assert.equal(readVersion(rootMajor, 'package.json'), '2.0.0');
     assert.equal(readVersion(rootMajor, '.claude-plugin/plugin.json'), '2.0.0');
     assert.equal(readVersion(rootMajor, '.codex-plugin/plugin.json'), '2.0.0');
+    assert.equal(readVersion(rootMajor, '.antigravity-plugin/plugin.json'), '2.0.0');
   } finally {
     rmSync(rootMinor, { recursive: true, force: true });
     rmSync(rootMajor, { recursive: true, force: true });
   }
 });
 
-test('main: explicit X.Y.Z arg sets all three manifests to that exact version', () => {
+test('main: explicit X.Y.Z arg sets all four manifests to that exact version', () => {
   const root = makeFixture({ pkgVersion: '1.2.3', pluginVersion: '1.2.3' });
   try {
     const { code } = captureMain(['9.9.9'], root);
@@ -151,6 +160,7 @@ test('main: explicit X.Y.Z arg sets all three manifests to that exact version', 
     assert.equal(readVersion(root, 'package.json'), '9.9.9');
     assert.equal(readVersion(root, '.claude-plugin/plugin.json'), '9.9.9');
     assert.equal(readVersion(root, '.codex-plugin/plugin.json'), '9.9.9');
+    assert.equal(readVersion(root, '.antigravity-plugin/plugin.json'), '9.9.9');
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -174,12 +184,23 @@ test('main: one manifest malformed -> exit 1 and NEITHER file is written (no par
   }
 });
 
-test('main --check: exit 0 when all three manifests agree on a valid semver', () => {
+test('main --check: exit 0 when all four manifests agree on a valid semver', () => {
   const root = makeFixture({ pkgVersion: '1.2.3', pluginVersion: '1.2.3' });
   try {
     const { code, out } = captureMain(['--check'], root);
     assert.equal(code, 0);
     assert.match(out, /1\.2\.3/);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('main --check: exit 1 and names the Antigravity manifest when only its version differs', () => {
+  const root = makeFixture({ antigravityPluginVersion: '1.2.4' });
+  try {
+    const { code, err } = captureMain(['--check'], root);
+    assert.equal(code, 1);
+    assert.match(err, /\.antigravity-plugin\/plugin\.json/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -262,10 +283,11 @@ test('transaction preserves unrelated exact bytes and modes, including nested an
       '{\r\n\t"nested": {"version":"99.0.0"}, "ver\\u0073ion" : "1.2.3", "name":"demo"\r\n}\r\n',
       '{ "name": "demo", "version" : "1.2.3", "note": "\\u0061" }',
       '{"version":"1.2.3", "name":"demo"}\n',
+      '{\n "name": "demo",\n "version": "1.2.3"\n}',
     ];
     manifestPaths.forEach((rel, index) => {
       writeFileSync(join(root, rel), texts[index]);
-      chmodSync(join(root, rel), [0o640, 0o600, 0o644][index]);
+      chmodSync(join(root, rel), [0o640, 0o600, 0o644, 0o664][index]);
     });
     const before = manifestSnapshot(root);
     applyBump(root, 'patch');
@@ -298,20 +320,20 @@ test('transaction publishes only after every target is durably staged and valida
     applyBump(root, 'patch', { checkpoint(event) {
       if (event.phase === 'stage-durable') staged.add(event.index);
       if (event.phase === 'before-publish') {
-        assert.equal(staged.size, 3);
+        assert.equal(staged.size, manifestPaths.length);
         assert.equal(checkVersions(root).ok, false, 'pending transaction blocks release checks');
         assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)),
           manifestPaths.map((_, index) => index < event.index ? '1.2.4' : '1.2.3'));
       }
     } });
-    assert.equal(staged.size, 3, 'staging checkpoints were actually reached');
+    assert.equal(staged.size, manifestPaths.length, 'staging checkpoints were actually reached');
     assert.equal(checkVersions(root).ok, true);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 test('transaction retries thrown staging/publication faults against the same durable target', () => {
   for (const phase of ['journal-durable', 'stage-opened', 'stage-durable', 'before-publish', 'after-publish', 'before-complete']) {
-    const indices = ['journal-durable', 'before-complete'].includes(phase) ? [-1] : [0, 1, 2];
+    const indices = ['journal-durable', 'before-complete'].includes(phase) ? [-1] : manifestPaths.map((_, index) => index);
     for (const index of indices) {
       const root = makeFixture();
       try {
@@ -321,7 +343,7 @@ test('transaction retries thrown staging/publication faults against the same dur
         assert.equal(existsSync(join(root, transactionFile)), true);
         assert.equal(checkVersions(root).ok, false);
         applyBump(root, 'patch');
-        assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), ['1.2.4', '1.2.4', '1.2.4']);
+        assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), manifestPaths.map(() => '1.2.4'));
         assert.equal(checkVersions(root).ok, true);
         const finished = manifestSnapshot(root);
         applyBump(root, '1.2.4');
@@ -333,7 +355,7 @@ test('transaction retries thrown staging/publication faults against the same dur
 
 test('transaction survives real process exits at every staging and publication boundary', () => {
   for (const phase of ['journal-durable', 'stage-opened', 'stage-durable', 'before-publish', 'after-publish', 'before-complete']) {
-    const indices = ['journal-durable', 'before-complete'].includes(phase) ? [-1] : [0, 1, 2];
+    const indices = ['journal-durable', 'before-complete'].includes(phase) ? [-1] : manifestPaths.map((_, index) => index);
     for (const index of indices) {
       const root = makeFixture();
       try {
@@ -342,15 +364,38 @@ test('transaction survives real process exits at every staging and publication b
         assert.equal(checkVersions(root).ok, false);
         assert.throws(() => applyBump(root, 'minor'), /pending|target/);
         applyBump(root, 'patch');
-        assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), ['1.2.4', '1.2.4', '1.2.4']);
+        assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), manifestPaths.map(() => '1.2.4'));
         assert.equal(checkVersions(root).ok, true);
       } finally { rmSync(root, { recursive: true, force: true }); }
     }
   }
 });
 
+// Four manifests at the accepted per-file maximum: the journal holds each one twice as base64,
+// so its read limit must follow the manifest count rather than a fixed multiple.
+test('transaction bumps and resumes four manifests that each sit near the per-file maximum', () => {
+  const root = makeFixture();
+  try {
+    const limit = 1024 * 1024;
+    for (const rel of manifestPaths) {
+      const path = join(root, rel);
+      const base = JSON.parse(readFileSync(path, 'utf8'));
+      const empty = Buffer.byteLength(JSON.stringify({ ...base, pad: '' }, null, 2) + '\n');
+      writeFileSync(path, JSON.stringify({ ...base, pad: 'x'.repeat(limit - empty) }, null, 2) + '\n');
+      assert.equal(statSync(path).size, limit);
+    }
+    const crashed = crashBump(root, 'after-publish', 1);
+    assert.equal(crashed.status, 71, crashed.stderr);
+    assert.equal(checkVersions(root).ok, false);
+    applyBump(root, 'patch');
+    assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), manifestPaths.map(() => '1.2.4'));
+    assert.equal(existsSync(join(root, transactionFile)), false);
+    assert.equal(checkVersions(root).ok, true);
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});
+
 test('transaction recovery never overwrites unexpected published, unpublished or mode edits', () => {
-  for (const changed of [0, 1, 2]) {
+  for (const changed of manifestPaths.map((_, index) => index)) {
     const root = makeFixture();
     try {
       assert.equal(crashBump(root, 'after-publish', 0).status, 71);
@@ -417,7 +462,7 @@ test('main --check names incomplete recovery even when all published versions al
   const root = makeFixture();
   try {
     assert.equal(crashBump(root, 'before-complete').status, 71);
-    assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), ['1.2.4', '1.2.4', '1.2.4']);
+    assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), manifestPaths.map(() => '1.2.4'));
     const result = captureMain(['--check'], root);
     assert.equal(result.code, 1);
     assert.match(result.err, /incomplete.*transaction/i);
@@ -448,7 +493,7 @@ test('transaction recovers an exact partial staging prefix but preserves unexpec
       } else {
         assert.throws(() => applyBump(root, 'patch'), /unexpected.*changed/);
         assert.deepEqual(readFileSync(stage), staged);
-        assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), ['1.2.3', '1.2.3', '1.2.3']);
+        assert.deepEqual(manifestPaths.map((rel) => readVersion(root, rel)), manifestPaths.map(() => '1.2.3'));
       }
     } finally { rmSync(root, { recursive: true, force: true }); }
   }
@@ -486,7 +531,7 @@ test('transaction removes validated redundant stages when a target already has t
       }
     } });
     assert.equal(statSync(join(root, manifestPaths[2])).mtimeMs, completedMtime);
-    for (const directory of [root, join(root, '.claude-plugin'), join(root, '.codex-plugin')]) {
+    for (const directory of [root, join(root, '.claude-plugin'), join(root, '.codex-plugin'), join(root, '.antigravity-plugin')]) {
       assert.equal(readdirSync(directory).some((name) => name.startsWith('.steepy-version-')), false);
     }
     assert.equal(checkVersions(root).ok, true);

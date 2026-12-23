@@ -11,7 +11,7 @@
 
 ## Short description
 
-Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.
+Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.
 
 ## Positioning
 
@@ -28,7 +28,7 @@ steepy-apex is for web and mobile apps built with AI coding agents. It writes yo
 
 ## Runtime behavior and safety
 
-- steepy-apex has five native harnesses: Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness.
+- steepy-apex has six native harnesses: Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI.
 - It uses Node built-ins and has zero third-party runtime dependencies. It calls programs already on the machine (Git, the harness CLI, a dependency scanner for the security review) and never installs them.
 - **Command-family effects matrix:** filesystem reads–writes–subprocesses–temporary state–providers/network are command-specific. Local validation/scaffolding, session-store reporting, version writes, review/controllers, security audits, inception runs, release evidence, live model mapping, and native installation/canaries have distinct effects.
 - Users who install from GitHub should review the Stop hook during Claude Code plugin trust review.
@@ -50,7 +50,7 @@ Finally, press **Validate** in the developer portal on branch `claude-directory`
 
 - This is a community/open-source plugin submission.
 - The plugin does not claim Anthropic endorsement.
-- Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness each have shipped native installation wiring; host capabilities and deterministic runner support differ by harness.
+- Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI each have shipped native installation wiring; host capabilities and deterministic runner support differ by harness.
 
 ## OpenAI submission preparation
 
@@ -67,7 +67,7 @@ final imported package in a repository-capable environment with Node 24 and Git.
 | Positive | Add a new surface to an initialized project. | Registers its standard, routing, and native adapters; a repeated identical request is a no-op. |
 | Negative | Request an autonomous loop without a complete goal or commit authorization. | Refuses autonomous execution and identifies the missing inputs. |
 | Negative | Request a handoff pointing outside the authorized local work area. | Rejects that handoff without searching for another recent artifact. |
-| Negative | Request deterministic Gear-4 execution through Pi or DeepSeek. | Reports runner-unavailable without claiming an autonomous run. |
+| Negative | Request deterministic Gear-4 execution through Pi, DeepSeek, or Antigravity. | Reports runner-unavailable without claiming an autonomous run. |
 
 Starter prompts: “Initialize a governed hub for this repository”; “Check this project's
 documentation graph”; “Help me specify a small change and choose the appropriate workflow.”

@@ -132,11 +132,13 @@ Subagent (reviewer):
     1. Read the cited code at its `file:line`, and enough around it to follow the data.
     2. Try to disprove it: is the input really untrusted, is it checked or escaped elsewhere, is the
        path reachable, does the cited setting or entry really exist?
-    3. Apply the hard exclusions with their handling and the precedents. Drop a candidate they rule
-       out.
-    4. A `vulnerability` or `secret` that survives gets a severity (Critical, High or Medium) and a
-       confidence from 1 to 10, set with the anchors above after the four source questions. Keep it
-       only at confidence 8 or more.
+    3. Apply the hard exclusions with their handling, the precedents and any exception in
+       [SECURITY_RULES]. Drop a candidate they rule out, but the two D5 rules win over all of them.
+       The researcher's `Possible exclusion` line names the rule it thinks may apply: check that one
+       first, then the others.
+    4. A `vulnerability` or `secret` that survives gets a severity (Critical, High or Medium) and
+       your own confidence from 1 to 10, set with the anchors above after the four source questions.
+       Keep it only at confidence 8 or more.
     5. An `insecure default` or `ignore-list entry` is kept when the cited setting or entry really
        exists, at severity Low and with no confidence score. When you can prove an attack path
        through it, keep it as a `vulnerability` instead, with a severity and a confidence under

@@ -1,0 +1,36 @@
+{
+  "name": "steepy-apex",
+  "version": "1.5.0",
+  "displayName": "Steepy Apex",
+  "description": "Your codebase's rules, followed by every AI coding agent: for web and mobile apps. A plugin for Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI that keeps those rules in a versioned hub, checks that its links and code references still resolve, and sizes the workflow to each coding task.",
+  "author": {
+    "name": "steepy-it",
+    "email": "info@steepy.it"
+  },
+  "homepage": "https://github.com/steepy-it/steepy-apex",
+  "repository": "https://github.com/steepy-it/steepy-apex",
+  "license": "Apache-2.0",
+  "keywords": [
+    "ai-coding-agents",
+    "software-development",
+    "web-development",
+    "mobile-development",
+    "context-engineering",
+    "workflows",
+    "skills",
+    "spec-driven-development",
+    "code-review",
+    "subagents",
+    "autonomous-loops",
+    "project-knowledge",
+    "documentation-drift",
+    "agents-md",
+    "model-selection",
+    "claude-code",
+    "codex"
+  ],
+  "logo": "./assets/plugin-icon.png",
+  "skills": [
+    "./adapters/antigravity/skills"
+  ]
+}

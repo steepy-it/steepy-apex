@@ -22,7 +22,8 @@ optional audit evidence are separate from the GitHub launch.
    Inspect an actual tarball and install it in a fresh directory.
 5. Confirm native smoke tests for the supported installation paths. The maintainer
    confirmed the pre-launch manual tests on 2026-09-16; later functional changes require
-   the applicable checks again. Pi and DeepSeek do not have Steepy deterministic runners.
+   the applicable checks again. Pi, DeepSeek, and Antigravity do not have Steepy deterministic
+   runners.
 6. Verify that `main` and `v1.0.0` resolve to the approved commit. For an existing draft,
    explicitly verify both `tag_name: v1.0.0` and its target; update the notes from the changelog.
 

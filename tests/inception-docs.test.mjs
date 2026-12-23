@@ -153,7 +153,7 @@ test('architecture doc counts eleven skills, lists the helper, and has the effec
 test('installation guide gives inception syntax for every harness and an upgrade section', () => {
   const installation = read('docs', 'installation.md');
   const firstRun = installation.slice(installation.indexOf('## First run and troubleshooting'));
-  for (const command of ['`/steepy-apex:inception`', '`$inception`', '`/steepy-apex-inception`', '`/skill:inception`', '`skill: "inception"`']) {
+  for (const command of ['`/steepy-apex:inception`', '`$inception`', '`/steepy-apex-inception`', '`/skill:inception`', '`skill: "inception"`', '`/inception`']) {
     assert.ok(firstRun.includes(command), `first-run table gives ${command}`);
   }
   assert.match(installation, /## Upgrading an existing hub[\s\S]*is customized[\s\S]*`replace`/);
@@ -163,7 +163,7 @@ test('installation guide gives inception syntax for every harness and an upgrade
 
 test('inception guide covers the flow, helper, harnesses, and limits', () => {
   const guide = norm(guideDoc());
-  for (const harness of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'DeepSeek Harness']) {
+  for (const harness of ['Claude Code', 'Codex', 'OpenCode', 'Pi', 'DeepSeek Harness', 'Antigravity CLI']) {
     assert.ok(guide.includes(harness), `guide names ${harness}`);
   }
   assert.match(guide, /no headless or autopilot mode on any harness/i);

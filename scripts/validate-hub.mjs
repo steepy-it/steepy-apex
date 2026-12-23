@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import { bindProjectMount, PROJECT_MOUNTS } from './sanitize.mjs';
 import {
   countActiveClaudeImports,
+  INSTALLED_PLUGINS_PATH,
   isLinkedWorktreePointer,
   normalizeProjectModel,
   parseProjectInstructions,
@@ -422,6 +423,7 @@ function walkStableFiles(reader, directory, pred, acc = [], opts = {}) {
   }
   for (const entry of entries) {
     const relativePath = [directory, entry.name].filter(Boolean).join(sep);
+    if (opts.skipEntry?.(relativePath)) continue;
     if (entry.isDirectory()) {
       if (opts.skipDir && opts.skipDir(relativePath)) continue;
       if (isLinkedWorktree(reader, relativePath)) continue;
@@ -438,6 +440,7 @@ function walkStableFiles(reader, directory, pred, acc = [], opts = {}) {
 function walkProviderFiles(reader, directory, pred, acc = []) {
   return walkStableFiles(reader, directory, pred, acc, {
     skipDir: (candidate) => basename(candidate) === 'node_modules',
+    skipEntry: (candidate) => displayNativePath(candidate) === INSTALLED_PLUGINS_PATH,
   });
 }
 

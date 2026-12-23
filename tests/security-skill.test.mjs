@@ -69,6 +69,39 @@ test('security verifier keeps its confidence bar, exclusions, D5 exceptions and 
   }
 });
 
+test('security researcher reports every grounded candidate and leaves the drops to the verifier', () => {
+  const text = flat(researcher());
+  for (const rule of [
+    'Report every candidate you find, whatever your confidence in it',
+    'The verifier applies the hard exclusions and the precedents below',
+    'The verifier applies these. Use them only to fill the `Possible exclusion` line',
+    'An exception written there never removes a candidate',
+    'the verifier drops 7 or lower',
+    'the verifier keeps it only when it is obvious and concrete',
+    '- Confidence: <1–10',
+    '- Possible exclusion: <`exclusion <n>`, `precedent <n>` or `project rule: <its text>`; else none>',
+  ]) {
+    assert.ok(text.includes(rule), `researcher must say: ${rule}`);
+  }
+  for (const filter of ['Leave out what the hard exclusions', 'drop any candidate it covers', 'The hard exclusions and the precedents below apply']) {
+    assert.ok(!text.includes(filter), `the researcher must not filter: ${filter}`);
+  }
+});
+
+test('security verifier applies every rule itself and records each drop with its reason', () => {
+  const text = flat(verifier());
+  for (const rule of [
+    'Apply the hard exclusions with their handling, the precedents and any exception in [SECURITY_RULES]. Drop a candidate they rule out, but the two D5 rules win over all of them',
+    "The researcher's `Possible exclusion` line names the rule it thinks may apply",
+    'your own confidence from 1 to 10',
+    'Every candidate ends up under exactly one of `## Kept` or `## Dropped`',
+    'A dropped candidate gets a one-line reason',
+    '## Dropped - C<n> — <one-line reason>',
+  ]) {
+    assert.ok(text.includes(rule), `verifier must say: ${rule}`);
+  }
+});
+
 test('security report lists eight sections in order, numbers findings F1, and hands off to brainstorm', () => {
   const finish = skillFile('security', 'finish.md');
   const headings = [

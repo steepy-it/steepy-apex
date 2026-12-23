@@ -2826,6 +2826,91 @@ test('only a linked-worktree pointer hides a directory: submodules and near-name
   );
 });
 
+// A plugin package as installed under `.agents/plugins/<name>`: it carries generated markers
+// for an expected artifact and for a non-slug ID, an oversize SKILL.md and a broken symlink.
+function fillFakePlugin(hub, directory) {
+  putPortable(hub, `${directory}/skills/demo/SKILL.md`, '<!-- steepy:generated:web-agent-claude:v1 -->\n');
+  putPortable(hub, `${directory}/notes.any`, '<!-- steepy:generated:Not_A_Slug:v1 -->\n');
+  putPortable(hub, `${directory}/skills/big/SKILL.md`, `# big\n${'x'.repeat(1024 * 1024 + 1)}`);
+  symlinkSync(join(hub, 'no-such-target'), join(hub, directory, 'broken-link'));
+}
+
+const PLUGIN_INSTALL_SHAPES = [
+  ['plain copy', (hub) => fillFakePlugin(hub, '.agents/plugins/steepy-apex')],
+  ['clone', (hub) => {
+    fillFakePlugin(hub, '.agents/plugins/steepy-apex');
+    putPortable(hub, '.agents/plugins/steepy-apex/.git/HEAD', 'ref: refs/heads/main\n');
+  }],
+  ['submodule', (hub) => {
+    fillFakePlugin(hub, '.agents/plugins/steepy-apex');
+    putPortable(hub, '.agents/plugins/steepy-apex/.git', 'gitdir: ../../../.git/modules/steepy-apex\n');
+  }],
+  ['symlinked plugin', (hub) => {
+    const external = mkdtempSync(join(tmpdir(), 'steepy-plugin-external-'));
+    fillFakePlugin(external, 'pkg');
+    mkdirSync(join(hub, '.agents', 'plugins'), { recursive: true });
+    symlinkSync(join(external, 'pkg'), join(hub, '.agents', 'plugins', 'steepy-apex'), 'dir');
+  }],
+  ['plugins folder as a symlink', (hub) => {
+    const external = mkdtempSync(join(tmpdir(), 'steepy-plugin-external-'));
+    fillFakePlugin(external, 'steepy-apex');
+    mkdirSync(join(hub, '.agents'), { recursive: true });
+    symlinkSync(external, join(hub, '.agents', 'plugins'), 'dir');
+  }],
+  ['plugins as an ordinary file', (hub) => {
+    putPortable(hub, '.agents/plugins', '<!-- steepy:generated:Not_A_Slug:v1 -->\n');
+  }],
+  ['plugins as a FIFO', (hub) => {
+    mkdirSync(join(hub, '.agents'), { recursive: true });
+    makeFifo(join(hub, '.agents', 'plugins'));
+  }],
+];
+
+for (const [label, arrange] of PLUGIN_INSTALL_SHAPES) {
+  test(`the installed plugins folder is skipped whatever it holds: ${label}`, {
+    skip: label.endsWith('FIFO') && process.platform === 'win32',
+  }, () => {
+    const hub = portableHub();
+    putPortable(hub, 'apps/web/index.js', '');
+    arrange(hub);
+    assert.deepEqual(collectViolations(hub), [], label);
+    const result = runValidator(hub);
+    assert.equal(result.status, 0, `${label}: ${result.stdout}${result.stderr}`);
+  });
+}
+
+test('an unreadable installed plugins folder is skipped without a report', {
+  skip: process.platform === 'win32' || process.getuid?.() === 0,
+}, () => {
+  const hub = portableHub();
+  putPortable(hub, 'apps/web/index.js', '');
+  fillFakePlugin(hub, '.agents/plugins/steepy-apex');
+  const folder = join(hub, '.agents', 'plugins');
+  chmodSync(folder, 0o000);
+  try {
+    assert.deepEqual(collectViolations(hub), []);
+    assert.equal(runValidator(hub).status, 0);
+  } finally {
+    chmodSync(folder, 0o755);
+  }
+});
+
+test('only the exact .agents/plugins path is skipped: near names and other plugins folders stay scanned', () => {
+  for (const [label, path] of [
+    ['near-name', '.agents/plugins-old/pkg/renamed.any'],
+    ['nested', '.agents/nested/plugins/pkg/renamed.any'],
+    ['skills', '.agents/skills/plugins/pkg/renamed.any'],
+    ['claude', '.claude/plugins/pkg/renamed.any'],
+  ]) {
+    const hub = mkdtempSync(join(tmpdir(), `steepy-plugins-near-${label}-`));
+    putPortable(hub, '.apex/_INDEX.md', '# Index\n');
+    putPortable(hub, path, `<!-- steepy:generated:near-${label}:v1 -->\n`);
+    const messages = portableErrors(hub).map(({ msg }) => msg).join('\n');
+    assert.match(messages, new RegExp(`portable-v1:.*near-${label}.*renamed\\.any`), label);
+    assert.equal(runValidator(hub).status, 1, label);
+  }
+});
+
 test('renamed nested copies remain duplicate and wrong-target provenance beside a canonical set', () => {
   const hub = portableHub();
   const copies = [

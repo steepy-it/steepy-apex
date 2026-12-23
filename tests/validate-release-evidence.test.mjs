@@ -38,6 +38,7 @@ function makeFixture() {
   const root = mkdtempSync(join(tmpdir(), 'steepy-release-evidence-'));
   mkdirSync(join(root, '.claude-plugin'), { recursive: true });
   mkdirSync(join(root, '.codex-plugin'), { recursive: true });
+  mkdirSync(join(root, '.antigravity-plugin'), { recursive: true });
   mkdirSync(join(root, 'adapters'), { recursive: true });
   mkdirSync(join(root, 'docs'), { recursive: true });
   writeJson(join(root, 'package.json'), {
@@ -45,6 +46,7 @@ function makeFixture() {
   });
   writeJson(join(root, '.claude-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.3' });
   writeJson(join(root, '.codex-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.3' });
+  writeJson(join(root, '.antigravity-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.3' });
   writeFileSync(join(root, 'adapters', 'index.js'), 'export const ready = true;\n');
   writeFileSync(join(root, 'CHANGELOG.md'), '## v1.2.3 (2026-09-01)\n\n- Ready.\n');
   writeFileSync(join(root, EVIDENCE_ARTIFACT_PATH), 'redacted live evidence\n');
@@ -103,7 +105,7 @@ function withFixture(fn) {
   }
 }
 
-test('accepts strict PASS records for plugin preflight and all five native harnesses', () => {
+test('accepts strict PASS records for plugin preflight and all six native harnesses', () => {
   withFixture(({ root, packagePaths, evidence, payloadSha256, sourceRevision }) => {
     assert.deepEqual(
       validateReleaseEvidence(evidence, { root, packagePaths, now: NOW }),
@@ -299,7 +301,7 @@ test('rejects stale/future evidence, mismatched payload/source/version, and inco
   });
 });
 
-test('requires native Codex dispatch and capability-specific Pi/DeepSeek checks', () => {
+test('requires native Codex dispatch and capability-specific Pi/DeepSeek/Antigravity checks', () => {
   assert.ok(REQUIRED_CAPABILITIES.codex.includes('native-specialist-dispatch'));
   assert.deepEqual(REQUIRED_CAPABILITIES.pi, [
     'package-extension-load', 'skill-invocation', 'session-transitions',
@@ -307,6 +309,11 @@ test('requires native Codex dispatch and capability-specific Pi/DeepSeek checks'
   assert.deepEqual(REQUIRED_CAPABILITIES['deepseek-harness'], [
     'plugin-load', 'commands', 'model-callable-skill-tool', 'bootstrap-lifecycle',
   ]);
+  assert.deepEqual(REQUIRED_CAPABILITIES['antigravity-cli'], [
+    'plugin-install-load', 'skill-discovery', 'skill-invocation', 'generated-project-bootstrap',
+    'scaffold-check-workflow', 'stop-hook-continuation', 'plan-alias-invocation',
+  ]);
+  assert.equal(EVIDENCE_RECORD_IDS.at(-1), 'antigravity-cli');
 });
 
 test('rejects unredacted, missing, or digest-mismatched evidence artifacts', () => {
@@ -407,6 +414,10 @@ test('product validation rejects malformed, divergent, or incomplete bump state'
     writeJson(join(root, '.codex-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.2' });
     assert.throws(() => validateProductState(root, packagePaths), /incomplete bump/);
     writeJson(join(root, '.codex-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.3' });
+
+    writeJson(join(root, '.antigravity-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.2' });
+    assert.throws(() => validateProductState(root, packagePaths), /incomplete bump: \.antigravity-plugin/);
+    writeJson(join(root, '.antigravity-plugin', 'plugin.json'), { name: 'steepy-apex', version: '1.2.3' });
 
     writeFileSync(join(root, '.steepy-version-transaction.json'), '{}\n');
     assert.throws(() => validateProductState(root, packagePaths), /incomplete bump/);

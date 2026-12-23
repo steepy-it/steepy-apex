@@ -2,7 +2,7 @@
 
 How the plugin is built. Read this to contribute or to understand the machinery; day-to-day usage is covered by the [README](../README.md).
 
-steepy-apex is a multi-harness plugin — one canonical core installed natively in Claude Code, Codex, OpenCode, Pi, and DeepSeek Harness — with **zero runtime dependencies**: every script and adapter runs on Node.js built-ins only (Node >= 24).
+steepy-apex is a multi-harness plugin — one canonical core installed natively in Claude Code, Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI — with **zero runtime dependencies**: every script and adapter runs on Node.js built-ins only (Node >= 24).
 
 ## Overview
 
@@ -12,12 +12,14 @@ Filesystem reads–writes–subprocesses–temporary state–providers/network a
 steepy-apex/
 ├── .claude-plugin/      # Claude Code plugin.json + marketplace.json
 ├── .codex-plugin/       # Codex plugin.json (skills, hooks, interface)
+├── .antigravity-plugin/ # Antigravity plugin.json (skills list, logo)
 ├── .agents/plugins/     # marketplace.json — the repo as a Codex marketplace root
-├── adapters/            # OpenCode plugin + Pi extension + dsh (DeepSeek Harness) plugin (thin, zero-dep wiring)
+├── adapters/            # OpenCode plugin + Pi extension + dsh (DeepSeek Harness) plugin + Antigravity skill alias (thin, zero-dep wiring)
 ├── skills/              # the 11 skills — the canonical, harness-neutral core
 ├── scripts/             # Node executables the skills and hooks invoke
 ├── templates/           # the markdown the scaffolders render into a repo
 ├── hooks/               # hooks.json (Claude) + hooks-codex.json — Stop-hook wiring
+├── hooks.json           # Antigravity Stop-hook wiring (read only from the plugin root)
 └── tests/               # node --test suite + fixtures
 ```
 
@@ -33,7 +35,7 @@ Pure Node, no dependencies. The skills and the hook shell out to these.
 | `autopilot-context.mjs` | Builds and validates versioned role-local context manifests, materializes the criteria-only review artifact, derives routed standards, and exposes strict plan/handoff verification commands. |
 | `autopilot-observability.mjs` | Implements the dependency-free observability bridge: incremental framing, safe/exact raw persistence, event curation, redaction, and bounded multi-destination backpressure. |
 | `autopilot.mjs` | The **gear-3 autopilot conductor**. Parses the extended verdict-artifact contract at a spec head, writes deterministic versioned role manifests (including exact modular core/leaf references and scalar contract metadata), derives review evidence it can derive (criteria-only artifact, aggregate `git` diff from the run's baseline commit), then spawns `plan → implement → review` as fresh headless harness sessions — one child per finite phase/task lifecycle. It halts on `BLOCKED`, a mid-run `CONFLICT`, explicit safety/failure conditions, or I/O integrity failure; it always stops before bump/PR. |
-| `bump-version.mjs` | Stages and validates all three manifests, retains one durable recovery target, publishes by per-file atomic rename under the repository lease, and rejects incomplete transactions in `--check`. |
+| `bump-version.mjs` | Stages and validates all four manifests, retains one durable recovery target, publishes by per-file atomic rename under the repository lease, and rejects incomplete transactions in `--check`. |
 | `capture-review-evidence.mjs` | The **bounded review-evidence collector**. Runs the surface test, optional Gear-4 verifier, and coherence gate in order; streams complete combined output to a confined current-run evidence artifact; emits only a compact hash/count/status/excerpt receipt to the reviewer context. Capture failure enters one awaited path that converges the detached child group and streams before closing its descriptor, and no later command starts. |
 | `cost-report.mjs` | Aggregates repository-scoped interactive-session usage and confined headless ledger/raw evidence into a harness-neutral observational cost and token report. |
 | `dependency-scan.mjs` | Finds the dependency files a branch changed, runs osv-scanner or the ecosystem's audit command under a time limit, classifies each CVE as added, updated or pre-existing, and writes `dependency-scan.md` plus a bounded receipt. Its preflight mode lists missing scanners without running them. A `project` mode, used by the `security` command, scans every tracked lockfile without a base and writes into `.apex/work/security/<run>/`. |
@@ -44,19 +46,19 @@ Pure Node, no dependencies. The skills and the hook shell out to these.
 | `capture-inception-evidence.mjs` | Executes one approved inception check, seals separate output streams, and binds its receipt through the state helper; interrupted capture recovery never reruns the command. |
 | `inception-governance.mjs` | Prepares, writes the certified stable documents (exact bytes, mode 0644) and verifies exact init provenance, preserving completed inception evidence and rejecting application drift outside certified governance operations. |
 | `inception-state.mjs` | Records and verifies inception run state under `.apex/inception/`: the run descriptor, classification of the starting state, phase transitions, approval and checkpoint records, persisted units and the sole writer, full snapshots, immutable effect records, verification cycles/sessions, derived summary/completion, recoverable byte-reserved publication, resume notes, and descriptor-independent abandon. It never asks questions, chooses a phase, approves, or runs project commands. |
-| `live-scaffold-canary.mjs` | Builds an isolated scaffold fixture and binds every row to source revision, exact payload hash, product version, and installation composition. Claude/Codex/OpenCode can PASS only `descriptor-nonce-response`, an evidence slice rather than plugin-load or specialist proof; Pi and DSH remain descriptor-free for Steepy's deterministic runner and unsupported/unauthenticated outcomes stay `NOT RUN`. |
+| `live-scaffold-canary.mjs` | Builds an isolated scaffold fixture and binds every row to source revision, exact payload hash, product version, and installation composition. Claude/Codex/OpenCode can PASS only `descriptor-nonce-response`, an evidence slice rather than plugin-load or specialist proof; Pi, DSH, and Antigravity remain descriptor-free for Steepy's deterministic runner and unsupported/unauthenticated outcomes stay `NOT RUN`. |
 | `loop-engineer.mjs` | The **terminal Gear-4 controller**. It validates the ratified goal and commit authorization, drives verifier-bounded attempts through an injected headless runner, enforces blast radius and controller-owned keep/discard commits, performs whole-branch review, resumes from durable events, and emits only validated terminal projections. |
 | `new-surface.mjs` | Scaffolds one surface: a surface **standard**, a specialist **agent**, and a routing-table **row**. Hardened — safe-slug validation, refuses path traversal and the filesystem root, anti-clobber, plus a `--repair` mode for half-scaffolded surfaces. |
 | `process-group.mjs` | Supplies the shared detached-process-group convergence primitive for every controller and collector stop path: an `ESRCH`-only absence probe, error-tolerant group signalling, and bounded `SIGTERM` → `SIGKILL` convergence with a presence wait and a confirmation probe. It never spawns processes or settles streams, and it supports only `linux` and `darwin`. |
 | `project-scaffold.mjs` | Public v1 planner and applicator for portable project instructions. It validates a confirmed project model, previews an explicit operation/conflict plan, applies it under an exclusive repository lock, and makes a second repair a zero-write no-op. |
-| `publish-directory-branch.mjs` | Builds the Claude directory payload commit from a source commit's tracked tree minus the root-anchored denylist (`tests/`, `.github/`, `.codex-plugin/`, `CLAUDE.md`, `hooks/`, `.claude/settings.json`) through a temporary index, leaving the working tree and real index untouched. It skips a version the branch already carries, refuses a lower one, parents each new commit on the previous payload commit with a `Source-Commit` trailer, and pushes to `claude-directory` without ever forcing. |
+| `publish-directory-branch.mjs` | Builds the Claude directory payload commit from a source commit's tracked tree minus the root-anchored denylist (`tests/`, `.github/`, `.codex-plugin/`, `.antigravity-plugin/`, `CLAUDE.md`, `hooks/`, `hooks.json`, `.claude/settings.json`) through a temporary index, leaving the working tree and real index untouched. It skips a version the branch already carries, refuses a lower one, parents each new commit on the previous payload commit with a `Source-Commit` trailer, and pushes to `claude-directory` without ever forcing. |
 | `push-version-guard.mjs` | Implements the development-only Claude PreToolUse guard that blocks invalid, equal or numerically downgraded versions on `git push` from `main`, while failing open for unrelated commands or unavailable Git state. |
 | `render-claude-md.mjs` | Root-instruction CLI for the public planner: it maintains the managed `AGENTS.md` root spine and its thin `CLAUDE.md` import without overwriting user-owned bytes. |
 | `sanitize.mjs` | Provides shared dependency-free validation for safe relative paths, single-line values, YAML double-quoted scalars, non-root hub targets, and physical binding of supported project symlink mounts. |
-| `stop-hook.mjs` | Adapts `validate-hub.mjs` to the Claude Stop-hook protocol, blocking incoherent hubs without creating a repeated stop loop. |
+| `stop-hook.mjs` | Adapts `validate-hub.mjs` to the Stop-hook protocols of Claude Code, Codex and Antigravity CLI, blocking incoherent hubs without creating a repeated stop loop. |
 | `template.mjs` | Performs strict pure-string `{{placeholder}}` substitution and rejects unknown template variables instead of leaking unresolved markers. |
 | `validate-hub.mjs` | The **coherence linter**. Walks the `.apex/` link graph and flags orphans (transitively unreachable docs), unrouted agents, and broken relative links. Silent when green; this is what the `Stop` hook runs. Before a hub exists, canonical inception descriptor/archive-intention and exact archive proof make it report the phase/next action without scanning local state. |
-| `validate-release-evidence.mjs` | Computes the exact npm-product-input identity, excluding exactly `docs/native-test-evidence.json`, `docs/native-test-evidence.md`, and `docs/release-audit-remediation.md`; no documentation directory or path family is excluded. Requires one reachable source commit across all records, materializes its package projection from committed tree paths, modes, and blob bytes (not archive output), and requires exact current/source package-input path, mode, and byte equivalence. It rejects unredacted values in its bounded assignment/flag/Bearer-or-Basic/header/cookie forms from commands and UTF-8 artifacts, requiring an exact whole-value redaction marker; this is not a general secret scanner, so human redaction review remains required. The mandatory `--product-only` workflow check validates lockstep manifests/changelog/version-transaction state. Optional full release audit validation requires strict, fresh, redacted PASS records for plugin preflight and all five native harnesses; missing audit evidence does not block release. It reads evidence and package inputs but never invokes a provider. |
+| `validate-release-evidence.mjs` | Computes the exact npm-product-input identity, excluding exactly `docs/native-test-evidence.json`, `docs/native-test-evidence.md`, and `docs/release-audit-remediation.md`; no documentation directory or path family is excluded. Requires one reachable source commit across all records, materializes its package projection from committed tree paths, modes, and blob bytes (not archive output), and requires exact current/source package-input path, mode, and byte equivalence. It rejects unredacted values in its bounded assignment/flag/Bearer-or-Basic/header/cookie forms from commands and UTF-8 artifacts, requiring an exact whole-value redaction marker; this is not a general secret scanner, so human redaction review remains required. The mandatory `--product-only` workflow check validates lockstep manifests/changelog/version-transaction state. Optional full release audit validation requires strict, fresh, redacted PASS records for plugin preflight and all six native harnesses; missing audit evidence does not block release. It reads evidence and package inputs but never invokes a provider. |
 | `verify-model-mappings.mjs` | Revalidates configured provider/model-tier mappings against live or injected evidence and reports `OK`, `STALE`, or explicitly non-blocking `UNKNOWN` results. |
 | `version-policy.mjs` | Validates canonical safe-integer X.Y.Z versions, compares numeric precedence, and rejects invalid, equal-required, or downgraded release transitions. |
 | `work-paths.mjs` | Defines the canonical ordered types `spec | goal | criteria | work-output` and repository-confined read, write, append, mkdir, and persistent-descriptor primitives for `.apex/work/**`, including the `security/<run>/` audit files. |
@@ -127,8 +129,8 @@ ratified goal + mandatory commit authorization + Git baseline
 crash cannot reuse an attempt identity. Resume replays the event log and completes a commit or
 discard only when event, snapshot, changed-path, and Git identities prove controller ownership.
 Ambiguity appends `RECONCILIATION_REQUIRED` then `RUN_HALTED`; it never resets uncertain work.
-Claude, Codex, and OpenCode have deterministic CLI descriptors. Pi and DeepSeek remain explicit
-`runner-unavailable` refusals rather than falling back to a weaker inline loop.
+Claude, Codex, and OpenCode have deterministic CLI descriptors. Pi, DeepSeek, and Antigravity
+remain explicit `runner-unavailable` refusals rather than falling back to a weaker inline loop.
 
 The log records the branch and Git baseline once. Commit and discard intent is durable before the Git side effect. A crash-safe resume replays events
 and completes an interrupted side effect only when the event identity, expected parent, snapshot,
@@ -147,6 +149,7 @@ The `adapters` surface: thin, dependency-free wiring that serves the canonical `
 | Claude Code | `.claude-plugin/` manifest + marketplace — the pre-existing plugin, unchanged behavior. |
 | Codex | `.codex-plugin/plugin.json` (points at `skills/` and `hooks/hooks-codex.json`) + `.agents/plugins/marketplace.json`, which makes the repo itself a marketplace root. |
 | OpenCode | `adapters/opencode/steepy-apex.js` — a config hook pushes `skills/` into `config.skills.paths`, registers eleven `steepy-apex-<skill>` commands where supported, and injects a marker-guarded bootstrap block into the first message. Project hub agents are read only from `.opencode/agents/*.md`; missing or invalid native directories register no project specialists, and Claude descriptors are never read. It also registers tier dispatch agents: the trio (`steepy-cheap`/`steepy-standard`/`steepy-most-capable`) when `config.model` is a mapped provider pin — that trio is the per-dispatch tier choice — and without a mapped pin dispatch degrades to the declared session model. |
+| Antigravity CLI | `.antigravity-plugin/plugin.json` (the default `skills/` folder plus the `steepy-plan` alias in `adapters/antigravity/skills/`, because `plan` is a built-in command there) + the root `hooks.json`. |
 | Pi | the `"pi"` manifest in `package.json` (`skills`, `extensions`) + `adapters/pi/steepy-apex.js` — `session_start` bootstrap injection and optional `/steepy-<skill>` command wrappers. |
 | DeepSeek Harness | `adapters/dsh/steepy-apex.js`, wired via the root `cordis.patch.yml` bundle-patch file and `package.json`'s `dsh.bundle.patch` key. Registers three capabilities, each on its own dependency-gated child fiber: a `ctx.systemPrompt` section for bootstrap, eleven `steepy-<skill>` commands, and the model-invocable `steepy_skill` tool. A command's output is rendered to the human and never enters model history, so a command can only name the tool call to make — that is why `steepy_skill` exists as the model-facing channel that actually loads a skill's exact prose. |
 
@@ -192,7 +195,9 @@ criteria, index and diff, and the bump/PR decision remains human.
 
 Manual handoffs authorize exact paths, including both sides when resuming publication: plan adds
 `onDemand.output-plan`, implement requires `progress-ledger` and `task-results` (and `source-spec`
-for plan-backed entry), and regular review adds `onDemand.review-report`. Each phase publishes its
+for plan-backed entry), and regular review adds `onDemand.review-report`. The block in chat says
+`next: steepy-apex/<phase>`, so it names its skill in any agent; a receiver also accepts the plain
+phase from v1.4.2 and earlier, and artifact headers on disk keep the plain phase. Each phase publishes its
 verified output READY first, then marks its input CONSUMED in a separate per-file replacement.
 An interruption leaving READY/READY is repaired only after checking the same pair's provenance,
 approval and verification; a verified CONSUMED/READY pair is a no-op. Missing capability/proof or a
@@ -255,7 +260,7 @@ recovery protocol and fresh valid review evidence.
 
 ## `hooks/` — the Stop hook
 
-`hooks.json` registers a single Claude Code `Stop` hook that runs `stop-hook.mjs` at the end of every turn. `hooks-codex.json` declares Codex wiring using `$PLUGIN_ROOT`; native loading and protocol compatibility depend on the host version and require a real-host check. On a compatible host, violations produce a `decision: block` response; coherent or absent hubs stay silent. The hook does not re-block while `stop_hook_active` is set. The path is quoted to survive spaces. When native hooks are unavailable, `check` and `review` remain the explicit gates. The build prepared for the Claude plugin directory, where steepy-apex is not listed yet, ships without this folder, because the directory accepts command hooks only from Verified organizations.
+`hooks/hooks.json` registers a single Claude Code `Stop` hook that runs `stop-hook.mjs` at the end of every turn. `hooks-codex.json` declares Codex wiring using `$PLUGIN_ROOT`; native loading and protocol compatibility depend on the host version and require a real-host check. Codex skips the hook until you trust it in `/hooks`, and asks again when an update changes `stop-hook.mjs`. On a compatible host, violations produce a `decision: block` response; coherent or absent hubs stay silent. The hook does not re-block while `stop_hook_active` is set. The path is quoted to survive spaces. When native hooks are unavailable, `check` and `review` remain the explicit gates. The root `hooks.json` is Antigravity's: Antigravity reads plugin hooks only from the plugin root. It runs `stop-hook.mjs --host=antigravity`, which reads the project folder from its input, not from its working directory (Antigravity starts the hook in the plugin folder), and continues a turn at most once. The build prepared for the Claude plugin directory, where steepy-apex is not listed yet, ships without any of these hooks, because the directory accepts command hooks only from Verified organizations.
 
 ## Portable project instructions
 
@@ -285,7 +290,9 @@ repository entries `.apex`, `.agents`, `.claude`, `.codex`, `.opencode`, `AGENTS
 links remain refused. It never resolves a user-owned semantic conflict automatically.
 
 Pi and DeepSeek Harness receive generic root/bootstrap/index guidance and inline
-degradation; that guidance does not hardcode a host project's bootstrap name.
+degradation; that guidance does not hardcode a host project's bootstrap name. Antigravity CLI
+reads the generated `AGENTS.md`, gets no specialist files, and works inline or through its
+own subagents.
 
 ## `templates/` — what gets scaffolded
 
@@ -309,7 +316,7 @@ Run with `npm test` (`node --test tests/*.test.mjs`) — no test framework, just
 - **Engine:** `detect-stack`, `new-surface`, `render-claude-md`, `validate-hub`, and bounded review-evidence capture — one suite each.
 - **Scaffolding flow:** `init` (repair mode, non-destructive), `project-scaffold` (public planning/apply/conflict/lock behavior), `dogfood-hub` (the repository uses the public planner and proves repair is a byte/mode/mtime no-op), `git-policy`, and `e2e-smoke` (a hub built from templates + one surface must lint green).
 - **Plugin wiring:** `hooks` (Stop-hook robustness), `workflow-skills` (the brainstorm→plan→implement→review skills are valid, hub-aware, and correctly chained), `release-metadata` (identity, README/RELEASE/COMMUNITY copy stay consistent).
-- **Multi-harness:** `portability-contract` (zero `CLAUDE_*`/absolute paths in `skills/`, open-subset frontmatter, engine-root resolution), `adapters` (Codex manifests, OpenCode plugin, Pi extension, DeepSeek Harness plugin — behavior-tested with stub hosts), `canary-structural` (isolated-HOME, env-scrubbed engine runs through literal skill-relative paths), `npm-pack` (the tarball carries every manifest, adapter, skill, and script).
+- **Multi-harness:** `portability-contract` (zero `CLAUDE_*`/absolute paths in `skills/`, open-subset frontmatter, engine-root resolution), `adapters` (Codex manifests, OpenCode plugin, Pi extension, DeepSeek Harness plugin, Antigravity manifest, hook and skill alias — behavior-tested with stub hosts), `canary-structural` (isolated-HOME, env-scrubbed engine runs through literal skill-relative paths), `npm-pack` (the tarball carries every manifest, adapter, skill, and script).
 - **Autopilot:** `autopilot` (headless command builder, contract parser + refusal guards, and the conductor drive loop — hermetic fake-harness children, real signals, process-group kill verification).
 - **Fixtures:** `good-hub` / `bad-hub` (linter cases) and `pnpm-*` / `single-pkg` (stack-detection cases).
 
@@ -372,7 +379,7 @@ Inception effect ownership stays with the coordinator: children can research or 
 Claude/Codex/OpenCode agent triads in the target project. This does not promise that
 every command writes only there; review the command family before granting trust.
 
-As with any plugin, review plugin hooks before trusting them: the full hook wiring is three small files, [`hooks/hooks.json`](https://github.com/steepy-it/steepy-apex/blob/main/hooks/hooks.json) (Claude Code), [`hooks/hooks-codex.json`](https://github.com/steepy-it/steepy-apex/blob/main/hooks/hooks-codex.json) (Codex), and [`scripts/stop-hook.mjs`](../scripts/stop-hook.mjs). The build prepared for the Claude plugin directory ships no hooks.
+As with any plugin, review plugin hooks before trusting them: the full hook wiring is four small files, [`hooks/hooks.json`](https://github.com/steepy-it/steepy-apex/blob/main/hooks/hooks.json) (Claude Code), [`hooks/hooks-codex.json`](https://github.com/steepy-it/steepy-apex/blob/main/hooks/hooks-codex.json) (Codex), [`hooks.json`](https://github.com/steepy-it/steepy-apex/blob/main/hooks.json) (Antigravity), and [`scripts/stop-hook.mjs`](../scripts/stop-hook.mjs). The build prepared for the Claude plugin directory ships no hooks.
 
 ### Autopilot task execution receipts
 

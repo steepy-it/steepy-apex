@@ -7,11 +7,11 @@
 // `hooks/hooks-codex.json` (the Codex-native Stop-hook manifest, `$PLUGIN_ROOT` instead
 // of Claude's `${CLAUDE_PLUGIN_ROOT}`). The existing Claude packaging
 // (`.claude-plugin/plugin.json`, `hooks/hooks.json`) is untouched by this task; it is
-// read here only to assert the three-way version lockstep.
+// read here only to assert the four-way version lockstep.
 import { test, describe, it, before } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  readFileSync, existsSync, statSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync,
+  readFileSync, readdirSync, existsSync, statSync, mkdtempSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { homedir, tmpdir } from 'node:os';
@@ -34,10 +34,11 @@ function resolveFromRoot(relativePath) {
   return join(root, relativePath);
 }
 
-test('.codex-plugin/plugin.json parses and carries non-empty name/version/description, in three-way version lockstep', () => {
+test('.codex-plugin/plugin.json parses and carries non-empty name/version/description, in four-way version lockstep', () => {
   const pkg = readJson('package.json');
   const claudePlugin = readJson('.claude-plugin/plugin.json');
   const codexPlugin = readJson('.codex-plugin/plugin.json');
+  const antigravityPlugin = readJson('.antigravity-plugin/plugin.json');
 
   assert.equal(codexPlugin.name, 'steepy-apex');
   assert.ok(codexPlugin.description && codexPlugin.description.length > 0, 'description must be non-empty');
@@ -53,6 +54,11 @@ test('.codex-plugin/plugin.json parses and carries non-empty name/version/descri
     codexPlugin.version,
     claudePlugin.version,
     '.codex-plugin/plugin.json version must stay in lockstep with .claude-plugin/plugin.json'
+  );
+  assert.equal(
+    antigravityPlugin.version,
+    pkg.version,
+    '.antigravity-plugin/plugin.json version must stay in lockstep with package.json'
   );
   assert.equal(
     pkg.version,
@@ -2002,7 +2008,7 @@ describe('model-mappings module (adapters/model-mappings.mjs)', () => {
   const expectedModels = {
     'zai-coding-plan': ['zai-coding-plan/glm-5.3-flash', 'zai-coding-plan/glm-5.3-highspeed', 'zai-coding-plan/glm-5.3'],
     deepseek: ['deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro'],
-    anthropic: ['anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5'],
+    anthropic: ['anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-6', 'anthropic/claude-opus-5-6'],
     openai: ['openai/gpt-6-luna', 'openai/gpt-6.2-sol', 'openai/gpt-6.2-sol'],
   };
 
@@ -2055,7 +2061,7 @@ describe('model-mappings module (adapters/model-mappings.mjs)', () => {
         const row = mm.PROVIDER_MODEL_MAPPINGS[provider][tier];
         assert.equal(typeof row.source, 'string', `${provider}/${tier}.source must be a string`);
         assert.ok(row.source.length > 0, `${provider}/${tier}.source must be non-empty`);
-        const expectedVerifiedAt = { 'zai-coding-plan': '2026-08-27', deepseek: '2026-09-29', openai: '2026-12-14' }[provider] ?? '2026-11-17';
+        const expectedVerifiedAt = { 'zai-coding-plan': '2026-08-27', deepseek: '2026-09-29', anthropic: '2026-12-22', openai: '2026-12-14' }[provider];
         assert.equal(row.verifiedAt, expectedVerifiedAt, `${provider}/${tier}.verifiedAt must be the ISO verification date`);
       }
     }
@@ -2240,5 +2246,77 @@ describe('inception adapter surface (SC16)', () => {
   it('Codex discovers the inception skill through the default skills directory', () => {
     assert.equal(readJson('.codex-plugin/plugin.json').skills, './skills/');
     assert.ok(existsSync(join(root, 'skills', 'inception', 'SKILL.md')));
+  });
+});
+
+describe('Antigravity package', () => {
+  const manifestPath = '.antigravity-plugin/plugin.json';
+  const stubPath = 'adapters/antigravity/skills/steepy-plan/SKILL.md';
+
+  it('the manifest has exactly the agreed keys, no $schema, and shares its values with the Claude manifest', () => {
+    const manifest = readJson(manifestPath);
+    const claude = readJson('.claude-plugin/plugin.json');
+    assert.deepEqual(Object.keys(manifest).sort(), [
+      'author', 'description', 'displayName', 'homepage', 'keywords', 'license',
+      'logo', 'name', 'repository', 'skills', 'version',
+    ]);
+    assert.equal(Object.hasOwn(manifest, '$schema'), false);
+    for (const key of ['name', 'version', 'description', 'homepage', 'repository', 'license', 'keywords']) {
+      assert.deepEqual(manifest[key], claude[key], `${key} must equal the Claude manifest`);
+    }
+    assert.equal(manifest.displayName, 'Steepy Apex');
+    assert.deepEqual(manifest.author, { name: 'steepy-it', email: 'info@steepy.it' });
+    assert.equal(manifest.logo, './assets/plugin-icon.png');
+    assert.deepEqual(manifest.skills, ['./adapters/antigravity/skills']);
+  });
+
+  it('the logo and every skills path exist', () => {
+    const manifest = readJson(manifestPath);
+    assert.ok(existsSync(resolveFromRoot(manifest.logo)), 'logo must exist');
+    for (const path of manifest.skills) assert.ok(existsSync(resolveFromRoot(path)), `${path} must exist`);
+  });
+
+  it('hooks.json at the plugin root declares the Stop hook and its script exists', () => {
+    const hooks = readJson('hooks.json');
+    assert.deepEqual(hooks, {
+      'steepy-hub-gate': {
+        Stop: [{ type: 'command', command: 'node ./scripts/stop-hook.mjs --host=antigravity', timeout: 30 }],
+      },
+    });
+    assert.ok(existsSync(resolveFromRoot('scripts/stop-hook.mjs')));
+  });
+
+  it('adapters/antigravity/skills holds only the steepy-plan alias', () => {
+    const entries = readdirSync(resolveFromRoot('adapters/antigravity/skills'));
+    assert.deepEqual(entries, ['steepy-plan']);
+  });
+
+  describe('steepy-plan stub', () => {
+    const stub = () => readFileSync(join(root, stubPath), 'utf8');
+
+    it('names itself after its folder and advertises /steepy-plan', () => {
+      const front = stub().match(/^---\n([\s\S]*?)\n---\n/)?.[1];
+      assert.ok(front, 'stub must start with frontmatter');
+      assert.equal(front.match(/^name: (.+)$/m)?.[1], 'steepy-plan');
+      assert.match(front.match(/^description: (.+)$/m)?.[1] ?? '', /\/steepy-plan/);
+    });
+
+    it('points at the canonical plan skill and states the base-directory rule', () => {
+      const text = stub();
+      const pointer = text.match(/Read `([^`]+)`/)?.[1];
+      assert.ok(pointer, 'stub must name the file to read');
+      assert.equal(
+        realpathSync(join(root, 'adapters/antigravity/skills/steepy-plan', pointer)),
+        realpathSync(join(root, 'skills/plan/SKILL.md')),
+      );
+      assert.match(text, /base directory is the folder of that file/);
+      assert.match(text, /<engine-root>\/skills\/plan\//);
+    });
+
+    it('contains no CLAUDE_ reference and no absolute path', () => {
+      const text = stub();
+      assert.doesNotMatch(text, /CLAUDE_/);
+      assert.doesNotMatch(text, /\/Users\/|\/home\/|~\//);
+    });
   });
 });

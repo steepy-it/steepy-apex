@@ -22,7 +22,7 @@ import { parseArgs } from 'node:util';
 import { headlessCommand } from '../adapters/headless.mjs';
 import { applyProjectScaffold, planProjectScaffold } from './project-scaffold.mjs';
 
-const HARNESSES = Object.freeze(['claude', 'codex', 'opencode', 'pi', 'deepseek']);
+const HARNESSES = Object.freeze(['claude', 'codex', 'opencode', 'pi', 'deepseek', 'antigravity']);
 const RUNNABLE_HARNESSES = new Set(['claude', 'codex', 'opencode']);
 const CREDENTIALS = Object.freeze({
   claude: Object.freeze(['ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN']),
@@ -37,7 +37,7 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const PACKAGE_ROOT = dirname(SCRIPT_DIR);
 
 function usage() {
-  return 'usage: node scripts/live-scaffold-canary.mjs --harness <claude|codex|opencode|pi|deepseek|all> --output <json-path>';
+  return 'usage: node scripts/live-scaffold-canary.mjs --harness <claude|codex|opencode|pi|deepseek|antigravity|all> --output <json-path>';
 }
 
 function parseCli(argv) {
