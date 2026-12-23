@@ -1,5 +1,34 @@
 # Changelog
 
+## v1.6.0 (2026-12-23)
+
+- The autopilot and Gear-4 runners now use the newest Sol and Luna that Codex lists, without a
+  steepy-apex update: Luna for cheap tasks, Sol for standard and most-capable ones. So a new Sol
+  can run before steepy-apex has checked it. If the list cannot be read, or has no model of a
+  family, the runner uses the id shipped with steepy-apex and records why: on the `MODEL_ROUTED`
+  line of the autopilot status file, or on stderr when a Gear-4 run starts. Claude Code keeps
+  its `haiku`, `sonnet` and `opus` names, and the OpenCode tables are unchanged.
+- In Claude Code and Codex, a launch now has an effort set by its tier:
+
+  | Tier | Effort |
+  |---|---|
+  | cheap | high |
+  | standard | medium |
+  | most-capable | high |
+
+  The runners pass it to each child, and the skills ask for it at every subagent launch. A host
+  tool with no effort parameter launches without it.
+- You can choose another effort. Name it in your request, or set it in the specialist's own file
+  (`effort`, or `model_reasoning_effort` in Codex), or start `autopilot.mjs` or
+  `loop-engineer.mjs` with `--effort <level>` (`low`, `medium`, `high`, `xhigh`, `max`). The
+  option works for Claude Code and Codex only, and you pass it again when you resume a run. See
+  [model selection](docs/workflow.md#model-selection).
+- A Codex older than 0.180.0 runs without the effort, also one you chose with `--effort`: the
+  runner checks before it starts a child, records the reason and goes on.
+- Checked on 2026-12-23 with Claude Code 2.1.355 (`claude-sonnet-5-6` at `medium`) and Codex
+  0.180.0 (`gpt-6.2-sol`, chosen from its own list, at `medium`): one short run each at the
+  standard tier.
+
 ## v1.5.0 (2026-12-23)
 
 - steepy-apex now installs natively in Antigravity CLI (`agy`), the sixth supported agent. It loads

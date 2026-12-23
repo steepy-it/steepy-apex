@@ -44,17 +44,32 @@ The gear determines the workflow. The model tier determines which level of capab
 handles a particular task within that workflow; there is no fixed Gear 1 → cheap,
 Gear 2 → standard, Gear 3 → most-capable mapping.
 
-| Task characteristics | Model tier | Typical use |
-|---|---|---|
-| Mechanical work with the exact implementation already specified | `cheap` | Transcription or a tightly specified edit in one or two files. |
-| Integration, multiple files, or implementation judgment | `standard` | Connecting components and implementing requirements from prose. |
-| Design, architecture, high risk, or subtle behavior | `most-capable` | Resolving design decisions or handling consequential changes. |
+| Task characteristics | Model tier | Effort | Typical use |
+|---|---|---|---|
+| Mechanical work with the exact implementation already specified | `cheap` | `high` | Transcription or a tightly specified edit in one or two files. |
+| Integration, multiple files, or implementation judgment | `standard` | `medium` | Connecting components and implementing requirements from prose. |
+| Design, architecture, high risk, or subtle behavior | `most-capable` | `high` | Resolving design decisions or handling consequential changes. |
 
 Plans label each task `mechanical`, `integration`, or `design`; implementation uses that
 label to select the tier. Direct Gear 2 implementation uses the light spec’s feature
 complexity. Reviewers use at least `standard`, rising to `most-capable` for high-risk or
 subtle work. The top tier is the top of the configured three-tier ladder, not an unrestricted
 request for the most expensive model available. Overrides and their reasons are recorded.
+
+Effort is how much the model thinks on a launch. In Claude Code and Codex, the Gear-3 and
+Gear-4 runners pass the tier’s effort to each child they start, and the skills ask for it at
+every subagent launch; a host tool with no effort parameter launches without it. At a
+subagent launch your choice wins over the table, and the first of these that applies decides:
+
+1. You name an effort in your request.
+2. The specialist’s own file sets one (`effort`, or `model_reasoning_effort` in Codex): that
+   value stays.
+3. The run was started with the runner option `--effort <level>`; autopilot tells each phase
+   session to pass that level on.
+
+`--effort <level>` takes `low`, `medium`, `high`, `xhigh` or `max`, on both
+`autopilot.mjs` and `loop-engineer.mjs`, and sets the effort of every child that runner
+starts. It works for Claude Code and Codex only: a runner refuses it for OpenCode. It holds for one runner invocation, so pass it again when you resume a run.
 
 ### Providers and harnesses
 
@@ -67,7 +82,7 @@ not a guarantee that every model is available to every account or host.
 
 | Harness | How Steepy applies model selection |
 |---|---|
-| Claude Code and Codex | The deterministic runners pass the tier’s configured model explicitly. In interactive workflows, skills request explicit subagent model selection where the host supports it. |
+| Claude Code and Codex | The deterministic runners pass the tier’s model and effort explicitly. Claude Code gets its family name (`haiku`, `sonnet`, `opus`). Codex ids come from Codex’s own model list, with the shipped id as fallback. A Codex older than 0.180.0 runs without the effort, also one you chose with `--effort`. In interactive workflows, skills request explicit subagent model and effort selection where the host supports it. |
 | OpenCode | Interactive tier agents require a configured model pinned to a mapped provider. Headless selection requires an injected verified mapping; without one, selection falls back to the session model and reports that limitation. |
 | Pi, DeepSeek Harness, and Antigravity CLI | The current Steepy adapters use the session model and record that limitation; they do not provide per-task model switching or deterministic Gear-3/4 runners. |
 
@@ -85,23 +100,28 @@ records the model used, review iterations, overrides, and capability limitations
 
 ### Keeping pace with models and harnesses
 
-Model selection depends on the installed harness version, its model-selection APIs,
-and the models available through the configured provider. New generations of model
-families such as Opus and Sonnet can change names, availability, and the balance of
-cost and capability; harness updates can also change how a model is selected.
+How a new model reaches you depends on the harness.
 
-steepy-apex’s maintenance policy is to track these developments and update model
-mappings and harness integrations through verified project releases. Support for a
-new model or host capability follows compatibility checks and an approved mapping or
-adapter update. It is not guaranteed on the day a provider announces a new model.
-Keep steepy-apex and your harness up to date to receive the supported changes.
+- **Claude Code** gets the family names `haiku`, `sonnet` and `opus`. Claude Code decides which
+  model each name means, so updating Claude Code can move you to a newer model with no
+  steepy-apex update.
+- **The Codex runners** read Codex’s own model list (`codex debug models`) once at the start
+  of a run. Among the visible `gpt-<version>-luna` and `gpt-<version>-sol` models, they take
+  the Luna and the Sol with the lowest priority number: Luna for `cheap`, Sol for `standard` and
+  `most-capable`. A new Sol can therefore run before steepy-apex has checked it. If the list
+  cannot be read, or has no model of a family, the runner uses the shipped id and records why.
+  The run goes on.
+- **The OpenCode provider tables** change only with an approved steepy-apex release. A release
+  is also what brings support for a new harness capability, after compatibility checks, so it is
+  not guaranteed on the day a provider announces something new.
+
+Autopilot records the Codex model, where it came from and the effort on the `MODEL_ROUTED`
+line of its status file. The Gear-4 runner prints them in one line on stderr when it starts.
 
 Mapping entries carry source and verification dates. The
-[model-mapping verifier](../scripts/verify-model-mappings.mjs) checks for drift; updates
-require an explicitly approved patch rather than a silent runtime replacement.
-An installed version does not automatically rewrite its mappings when a new model
-appears: it continues to use its shipped configuration or the declared session-model
-fallback where tier selection is unavailable.
+[model-mapping verifier](../scripts/verify-model-mappings.mjs) checks the shipped tables for
+drift; changing them requires an explicitly approved patch. Keep steepy-apex and your harness
+up to date to receive the supported changes.
 
 ## Gear 3: the workflow chain
 
