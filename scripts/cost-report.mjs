@@ -21,11 +21,11 @@
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { basename, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { decodeHeadlessEvent } from '../adapters/headless-events.mjs';
 import { sessionStoreDescriptor } from '../adapters/session-store.mjs';
 import { readWorkPath } from './work-paths.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 // The phase order is the conductor's own (`scripts/autopilot.mjs` PHASES); the
 // raw capture filenames index it 1-based, so the reader must map number→name.
@@ -1083,7 +1083,7 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   // Never `process.exit` here: it fires before the report write drains, so a
   // report larger than the pipe buffer (64KB) is truncated mid-JSON when
   // stdout is a pipe. `exitCode` lets the process end naturally.

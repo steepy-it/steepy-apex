@@ -5,10 +5,10 @@ import {
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { SEMVER_RE, parseVersion, validateVersionTransition } from './version-policy.mjs';
 import { withProjectScaffoldLock } from './project-scaffold.mjs';
 import { writeAllSync } from './write-all.mjs';
+import { isDirectRun } from './direct-run.mjs';
 export { SEMVER_RE } from './version-policy.mjs';
 
 const MANIFEST_FILES = ['package.json', '.claude-plugin/plugin.json', '.codex-plugin/plugin.json', '.antigravity-plugin/plugin.json'];
@@ -398,6 +398,6 @@ export function main(argv = process.argv.slice(2), rootDir = process.cwd()) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exit(main());
 }

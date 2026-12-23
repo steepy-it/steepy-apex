@@ -161,6 +161,28 @@ On resume, already-completed phases are skipped, but an unfinished phase always 
 
 Session identity, discovery, and resume support differ by harness. In the dated matrix, Codex and OpenCode can list and resume a headless session, while Claude Code offers only a resume hint. The [native capability matrix](architecture.md#native-capability-matrix--2026-08-19-steepy-apex-v085) lists each capability and the exact headless command. The status stream, extra resume inputs, and the usage ledger are described in [architecture](architecture.md#attempt-evidence-status-stream-and-resume-inputs).
 
+### Permissions in unattended runs
+
+Autopilot and Gear-4 runs keep the permission checks of the harness on, and nobody is asked during
+the run:
+
+| Harness | How it starts | Who decides |
+|---|---|---|
+| Claude Code | `--permission-mode auto` | Claude Code's automatic reviewer. It blocks risky actions, such as a force push. |
+| Codex | `--approve-for-me` | Codex's sandbox, with no network. When it stops a command, the agent asks for approval and Codex's automatic reviewer answers. |
+| OpenCode | `--auto` | Your own `permissions` rules: everything they do not deny is approved. |
+
+A refused command does not stop the run by itself: the agent goes on without it. When the work
+cannot continue without that command, the run stops once, the status file says why, and you resume
+it after you solve the cause. On Claude Code the reason also names the tools that were refused.
+
+- On Codex, a command that needs the network or a local server usually runs twice: once stopped by
+  the sandbox, once approved. The runner tells the agent that this is not a failed test.
+- Claude Code needs its auto mode. Where it is turned off, for example by your organization, Claude
+  Code refuses the commands and the run stops.
+- Codex needs a version whose `codex exec` has `--approve-for-me`; an older one is refused before
+  the first phase.
+
 ### Privacy and retention
 
 `log-mode: safe` is the default. It redacts known sensitive fields and common token/key patterns before writing local raw artifacts, then uses a separately bounded curated representation for the readable and live feeds. Safe redaction is best-effort defense in depth, not a mathematical secrecy guarantee: do not treat a safe local artifact as suitable for secrets you cannot retain.

@@ -113,10 +113,12 @@ redacted by default (`log-mode: safe`). These skills reach services outside your
 `/steepy-apex:loop-engineer` runs its attempts on the harness you are already using. The full
 [privacy policy](PRIVACY.md) repeats this table.
 
-Autopilot and `/steepy-apex:loop-engineer` start the harness headless with these flags: Claude Code
-`--dangerously-skip-permissions`, Codex `--dangerously-bypass-approvals-and-sandbox`, OpenCode
-`--auto`. The Claude Code and Codex flags turn off permission prompts, and the Codex one also turns
-off its sandbox. Run these modes only on a branch and a machine you are willing to let the agent change.
+Autopilot and `/steepy-apex:loop-engineer` start the harness headless and keep its permission checks
+on: Claude Code with `--permission-mode auto`, Codex with `--approve-for-me`, inside its sandbox. An
+automatic reviewer of the harness approves or refuses each command, so nobody is asked during a run.
+OpenCode has no such reviewer: its `--auto` approves everything your own rules do not deny. Run these
+modes only on a branch and a machine you are willing to let the agent change. See
+[permissions in unattended runs](docs/workflow.md#permissions-in-unattended-runs).
 
 ## Documentation
 

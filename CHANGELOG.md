@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.6.1 (2026-12-23)
+
+- Autopilot and Gear-4 runs on Claude Code and Codex now keep the permission checks on. Before,
+  they started both with the checks off, and Codex also without its sandbox. An automatic reviewer
+  of the harness approves or refuses each command, so nobody is asked during a run. OpenCode has no
+  such reviewer and starts as before. See
+  [permissions in unattended runs](docs/workflow.md#permissions-in-unattended-runs).
+- Every agent these runs start is told what to do when a command is refused: do not work around it,
+  and never change code because the sandbox stopped a test.
+- When a run stops, the reason names the tools that Claude Code refused, if any.
+- These runs now need Claude Code's auto mode, and a Codex whose `codex exec` has
+  `--approve-for-me`. An older Codex is refused before the first phase.
+- Autopilot now checks the spec's success criteria before it starts, and refuses a spec where one
+  criterion cites another's ID, like `SC3` inside `SC4`. Before, it found out only at the review,
+  with the implementation already done. `brainstorm` now writes specs without such citations.
+- Every script now also works when it is started through a symbolic link. Before, it did nothing and
+  exited 0, so `validate-hub.mjs` looked like it had passed.
+- In Antigravity, the plugin suggests three prompts to start with.
+- Checked on 2026-12-23 on macOS with Claude Code 2.1.355 and Codex 0.180.0: on each, a full
+  autopilot run up to `READY_FOR_PR`, with an npm install, tests on a local server and commits, and
+  one Gear-4 loop up to `GOAL_REACHED`. No run stopped for a permission.
+
 ## v1.6.0 (2026-12-23)
 
 - steepy-apex now runs on OpenCode 2, and needs it. OpenCode 1 cannot load this version: there,

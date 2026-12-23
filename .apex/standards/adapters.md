@@ -132,7 +132,7 @@ Adapters declare configured host wiring, not a timeless host-runtime guarantee. 
   other provider tables change only by a human-ratified patch, never silently at runtime.
   `scripts/verify-model-mappings.mjs` still checks every row and proposes a patch on drift.
 - The effort of a tier is one table in `adapters/model-mappings.mjs`, applied by the headless
-  descriptor for Claude Code and Codex.
+  descriptor for Claude Code and Codex. That descriptor never turns a permission check off.
 
 ## Anti-patterns
 - No build step — adapters ship as-authored.

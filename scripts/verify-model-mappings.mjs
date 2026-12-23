@@ -21,8 +21,6 @@
 // canary act, never a unit test.
 import { readFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   PROVIDER_MODEL_MAPPINGS,
@@ -30,6 +28,7 @@ import {
   ANTHROPIC_MODEL_MAPPING_SOURCE,
 } from '../adapters/model-mappings.mjs';
 import { SUPPORTED_HARNESSES } from '../adapters/headless.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const TIERS = Object.freeze(['cheap', 'standard', 'most-capable']);
 
@@ -435,7 +434,7 @@ export async function main(argv = process.argv.slice(2)) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   main().then(
     (code) => process.exit(code),
     (err) => {

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { isDirectRun } from './direct-run.mjs';
 
 const USAGE = 'steepy extract-changelog: usage: node scripts/extract-changelog.mjs <X.Y.Z> [changelog-path]';
 
@@ -86,6 +86,6 @@ export function main(argv = process.argv.slice(2)) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exit(main());
 }

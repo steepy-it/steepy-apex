@@ -7,9 +7,9 @@
 // never block. Known invalid versions and downgrades are policy failures, not absence.
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { parseVersion, validateVersionTransition } from './version-policy.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 // Kept as path segments for the filesystem read (join() normalizes separators per
 // platform) and re-joined with '/' for the git object-path syntax, which always uses
@@ -110,6 +110,6 @@ export async function main() {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   main().then((code) => process.exit(code));
 }

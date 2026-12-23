@@ -10,11 +10,11 @@ export const SUPPORTED_HARNESSES = Object.freeze(['claude', 'codex', 'opencode']
 const MODEL_TIERS = Object.freeze(['cheap', 'standard', 'most-capable']);
 const SAFE_CONCRETE_MODEL = /^[A-Za-z0-9][A-Za-z0-9._:/-]*$/;
 
-// The tools a chain-phase child needs. Declaring them keeps an unattended Claude
-// child usable when subprocess environment scrubbing resets its permission mode.
-export const CLAUDE_ALLOWED_TOOLS = Object.freeze([
-  'Task', 'Bash', 'Glob', 'Grep', 'Read', 'Edit', 'Write', 'TodoWrite', 'Skill',
-]);
+// Unattended children keep the harness's own guard on: an automatic reviewer
+// answers each permission request, so no human is asked and nothing is skipped.
+// Never pass a flag that turns approvals or the sandbox off, nor a blanket
+// tool allowlist.
+export const CODEX_GUARD_OPTION = '--approve-for-me';
 
 const freezeRecord = (record) => Object.freeze(record);
 
@@ -162,8 +162,7 @@ export function headlessCommand(harness, prompt, descriptorInput) {
     case 'claude': {
       const args = [
         '-p', prompt,
-        '--dangerously-skip-permissions',
-        '--allowedTools', CLAUDE_ALLOWED_TOOLS.join(','),
+        '--permission-mode', 'auto',
         '--output-format', 'stream-json',
         '--verbose',
         '--forward-subagent-text',
@@ -177,7 +176,7 @@ export function headlessCommand(harness, prompt, descriptorInput) {
       const args = [];
       if (modelResolution.modelSelection === 'applied') args.push('--model', modelResolution.resolvedModel);
       // --effort is an option of `codex exec`, so it follows the subcommand.
-      args.push('exec', ...effortArgs, '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json');
+      args.push('exec', ...effortArgs, CODEX_GUARD_OPTION, '--color', 'never', '--json');
       args.push(prompt);
       return descriptor('codex', 'codex', args, 'jsonl', displayName, launch);
     }

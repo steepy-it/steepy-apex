@@ -3,13 +3,13 @@
 // stream bytes stay separate from the small recoverable binding publication.
 import { spawn } from 'node:child_process';
 import { closeSync, fsyncSync, writeSync } from 'node:fs';
-import { resolve, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { beginCapture, finishCapture } from './inception-state.mjs';
 import { openPublicationOutput, validateId, validatePath } from './inception-protocol.mjs';
 import { writeAllSync } from './write-all.mjs';
 import { assertTimingMs, convergeProcessGroup, processGroupsSupported } from './process-group.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 async function within(promise, ms) {
   let timer;
@@ -114,4 +114,4 @@ export async function main(argv = process.argv.slice(2)) {
     console.log(JSON.stringify(result)); return 0;
   } catch (error) { console.error(`steepy capture-inception-evidence: ${error.message}`); return 1; }
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = await main();
+if (isDirectRun(import.meta.url)) process.exitCode = await main();

@@ -21,6 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { headlessCommand } from '../adapters/headless.mjs';
 import { applyProjectScaffold, planProjectScaffold } from './project-scaffold.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const HARNESSES = Object.freeze(['claude', 'codex', 'opencode', 'pi', 'deepseek', 'antigravity']);
 const RUNNABLE_HARNESSES = new Set(['claude', 'codex', 'opencode']);
@@ -461,6 +462,6 @@ export function main(argv = process.argv.slice(2), env = process.env) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = main();
 }

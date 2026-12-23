@@ -12,7 +12,8 @@ plugin directories.
 - **Git** on your PATH.
 - **Linux or macOS** for `review`, inception checks, Gear-3 autopilot, and Gear-4 loops; they refuse other platforms. CI runs on Linux.
 - **OpenCode >= 2** when you use OpenCode; steepy-apex v1.5.1 is the last release for OpenCode 1.
-- **Claude Code >= 2.1.211** for autopilot and Gear-4 runs on Claude Code, which pass `--forward-subagent-text`.
+- **Claude Code >= 2.1.211** for autopilot and Gear-4 runs on Claude Code, which pass `--forward-subagent-text`. They also need its [auto mode](https://code.claude.com/docs/en/permission-modes).
+- **A Codex whose `codex exec` has `--approve-for-me`** for autopilot and Gear-4 runs on Codex (checked with 0.180.0).
 
 ## Dependency scanners (optional)
 

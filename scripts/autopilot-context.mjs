@@ -2,12 +2,12 @@
 import {
   existsSync, lstatSync, readFileSync, realpathSync, statSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { basename, dirname, join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { assertSafeHubRoot, assertSafeLine, assertSafeRelPath } from './sanitize.mjs';
 import { parseWorkPath, readWorkPath, writeWorkPath } from './work-paths.mjs';
 import { parseTaskResultProjection } from './task-results.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 export const CONTEXT_MANIFEST_SCHEMA_VERSION = 1;
 export const MODEL_TIERS = Object.freeze(['cheap', 'standard', 'most-capable']);
@@ -357,7 +357,10 @@ export function parseSuccessCriteria(source, { section = false, label = 'success
   }
   const seen = new Set();
   for (const id of criterionIds) {
-    if (seen.has(id)) throw new Error(`${label}: duplicate success-criterion ID '${id}'`);
+    if (seen.has(id)) {
+      const hint = section ? ": write each ID once; a criterion must not cite another criterion's ID" : '';
+      throw new Error(`${label}: duplicate success-criterion ID '${id}'${hint}`);
+    }
     seen.add(id);
   }
   for (let index = 1; index < criterionIds.length; index += 1) {
@@ -1193,4 +1196,4 @@ export function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main());
+if (isDirectRun(import.meta.url)) process.exit(main());
