@@ -11,13 +11,14 @@ in `task-loop.md` are the manual-drive grammar. Gear 4 keeps its separate loop c
 
 **Manual/no-manifest:** There are two exclusive manual entry paths.
 
-1. **Explicit binding.** Accept exactly one of these mutually exclusive fresh forms.
+1. **Explicit binding.** Accept exactly one of these mutually exclusive fresh forms; `next` may also
+   be the plain `implement`.
 
    Direct Gear-2 spec:
 
 ```yaml
 handoff: steepy-apex/v1
-next: implement
+next: steepy-apex/implement
 required:
   spec: <spec-path>
 onDemand: none
@@ -27,7 +28,7 @@ onDemand: none
 
 ```yaml
 handoff: steepy-apex/v1
-next: implement
+next: steepy-apex/implement
 required:
   plan: <plan-path>
 onDemand:

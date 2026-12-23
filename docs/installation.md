@@ -1,13 +1,13 @@
 # Installation
 
-steepy-apex installs natively in five harnesses ([Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex), [OpenCode](https://opencode.ai), [Pi Coding Agent](https://github.com/earendil-works/pi), and DeepSeek Harness, `dsh`) from one shared package: a single canonical `skills/` tree plus thin per-harness adapters and manifests.
+steepy-apex installs natively in six harnesses ([Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex), [OpenCode](https://opencode.ai), [Pi Coding Agent](https://github.com/earendil-works/pi), DeepSeek Harness, `dsh`, and [Antigravity CLI](https://antigravity.google/docs/), `agy`) from one shared package: a single canonical `skills/` tree plus thin per-harness adapters and manifests.
 
 steepy-apex installs from GitHub; it is not published on npm or in the Claude and Codex
 plugin directories.
 
 ## Requirements
 
-- **A supported harness**, installed first: Claude Code, Codex, OpenCode, Pi Coding Agent, or DeepSeek Harness. One canonical skill set serves all five; where a harness lacks a capability (subagent dispatch, per-dispatch model choice), the skills degrade along a declared path — stated in the output, never silent.
+- **A supported harness**, installed first: Claude Code, Codex, OpenCode, Pi Coding Agent, DeepSeek Harness, or Antigravity CLI. One canonical skill set serves all six; where a harness lacks a capability (subagent dispatch, per-dispatch model choice), the skills degrade along a declared path — stated in the output, never silent.
 - **Node.js >= 24** — the hub linter (`validate-hub.mjs`) and scaffolders run on Node, with no third-party dependencies (only Node built-ins). Node 24 is the supported runtime floor; CI validates Node 24. They are invoked by the end-of-turn hook and the `check` skill.
 - **Git** on your PATH.
 - **Linux or macOS** for `review`, inception checks, Gear-3 autopilot, and Gear-4 loops; they refuse other platforms. CI runs on Linux.
@@ -60,6 +60,10 @@ codex plugin add steepy-apex@steepy-apex
 ```
 
 The checkout is itself a marketplace root (`.agents/plugins/marketplace.json` + `.codex-plugin/plugin.json` ship in the repo). Skills are invoked with `$<skill>` or picked automatically; run the `init` skill first.
+
+The end-of-turn hub check is a hook, and Codex skips it until you trust it: open `/hooks` in an
+interactive session, review the command, and trust it. `codex exec` skips an untrusted hook without
+a message (seen on Codex 0.174.0).
 
 ### OpenCode
 
@@ -120,6 +124,77 @@ dsh plugin --profile <name> add /path/to/steepy-apex
 
 The adapter registers eleven `steepy-<skill>` commands, a model-invocable `steepy_skill` tool, and a marker-guarded bootstrap section in the system prompt. A command's output is rendered to the human and never enters model history, so it can only name the tool call to make — ask the model to call `steepy_skill` directly, or run a `steepy-<skill>` command to see the exact call.
 
+### Antigravity CLI
+
+Checked with Antigravity CLI (`agy`) 1.5.32 and 1.6.3 on macOS. The Antigravity app and IDE are not
+verified. Replace `vX.Y.Z` with a tag from the
+[releases page](https://github.com/steepy-it/steepy-apex/releases). Choose v1.5.0 or later:
+earlier releases have no Antigravity manifest, so a project install of them loads nothing.
+With a project install,
+everyone who uses steepy-apex in that repository, on any harness, needs v1.5.0 or later.
+Older versions report the plugin's own files as hub errors, and their end-of-turn hook can block a turn.
+
+**For one project, shared with the team** (a Git submodule, so the repository records the
+version):
+
+```
+git submodule add https://github.com/steepy-it/steepy-apex.git .agents/plugins/steepy-apex
+git -C .agents/plugins/steepy-apex checkout vX.Y.Z
+git add .gitmodules .agents/plugins/steepy-apex
+```
+
+Commit the result. Teammates run `git submodule update --init .agents/plugins/steepy-apex`.
+Limit: Gear-3 autopilot refuses a repository that contains a submodule, on every harness. If
+anyone on the team uses autopilot, use the clone below.
+
+**For one project, only for you** (a clone, kept out of Git):
+
+```
+git clone --depth 1 --branch vX.Y.Z https://github.com/steepy-it/steepy-apex.git .agents/plugins/steepy-apex
+echo '.agents/plugins/steepy-apex/' >> .gitignore
+```
+
+Without the second line Git records the clone as an embedded repository. A symlink in that
+folder is not loaded.
+
+**For every project:**
+
+```
+agy plugin install https://github.com/steepy-it/steepy-apex/tree/vX.Y.Z
+```
+
+The hook stays silent in projects without a hub. `agy` does not record the tag, so the version
+is not guaranteed to stay fixed. The Antigravity app shares this folder, so steepy-apex may
+load there too; this is not verified.
+
+**From a local checkout** (for development):
+
+```
+agy plugin install /path/to/steepy-apex
+```
+
+Commands: skills keep their names, such as `/init` and `/check`. `plan` is `/steepy-plan`,
+because `/plan` is built into Antigravity. If another plugin ships a skill with the same name,
+choose the one from steepy-apex.
+
+Limits: there is no autopilot and no Gear-4 runner, and every task uses the session model.
+`init` generates no Antigravity specialist files, so the work runs inline or through
+Antigravity's own subagents. The end-of-turn hook is not verified on Windows.
+
+`inception`: with a project install, confirm `.agents/plugins/steepy-apex` as a start
+exclusion.
+
+**Removal.** Submodule:
+
+```
+git submodule deinit -f .agents/plugins/steepy-apex
+git rm -f .agents/plugins/steepy-apex
+rm -rf .git/modules/.agents/plugins/steepy-apex
+```
+
+Clone: delete the folder and its `.gitignore` line. Every project:
+`agy plugin uninstall steepy-apex`.
+
 ## First run and troubleshooting
 
 Open the repository you want to govern, then run `init`, `discovery` (for an existing
@@ -135,6 +210,9 @@ run `inception` first; see the [inception guide](inception.md).
 | OpenCode | `/steepy-apex-inception` | `/steepy-apex-init` | `/steepy-apex-discovery` | `/steepy-apex-check` |
 | Pi | `/skill:inception` | `/skill:init` | `/skill:discovery` | `/skill:check` |
 | DeepSeek Harness | Ask the model to call `steepy_skill` with `skill: "inception"` | Use `skill: "init"` | Use `skill: "discovery"` | Use `skill: "check"` |
+| Antigravity CLI | `/inception` | `/init` | `/discovery` | `/check` |
+
+On Antigravity CLI a command is the bare skill name; `plan` is `/steepy-plan`.
 
 Every other skill follows the same pattern, for example `/steepy-apex:brainstorm`, `$brainstorm`,
 `/steepy-apex-brainstorm`, `/skill:brainstorm`, or `skill: "brainstorm"`.
@@ -145,8 +223,40 @@ To audit security on demand, run `/steepy-apex:security`, `$security`, `/steepy-
 A successful `init` creates `.apex/_INDEX.md`, project instructions, and the local
 `.apex/work/` area. `check` should report a coherent hub. See [workflow](workflow.md)
 for subsequent tasks and [architecture](architecture.md) for command effects, hooks,
-and adapter boundaries. Pi and DeepSeek have no Steepy deterministic runner for
+and adapter boundaries. Pi, DeepSeek, and Antigravity have no Steepy deterministic runner for
 Gear-3 autopilot or Gear-4 loops.
+
+### Switching agents between phases
+
+You can run one phase in one agent and the next phase in another, for example `brainstorm` in
+Claude Code and `plan` in Antigravity CLI. Install steepy-apex in both, and open both in the
+same folder: specs and plans live in `.apex/work/`, which Git ignores.
+
+A phase that hands over to another ends with a block to paste in the next session. When the agent
+knows its own command for that phase, it prints the command above the block. In Claude Code:
+
+```
+/steepy-apex:plan
+
+handoff: steepy-apex/v1
+next: steepy-apex/plan
+required:
+  spec: .apex/work/specs/<spec>.md
+onDemand: none
+```
+
+To continue in the same agent, open a new session and paste all of it. To continue in another
+agent, open a new session there and paste only the block, from `handoff:` down. Leave the command
+out: agents spell commands differently, and the same one can start something else. For example,
+the command Antigravity CLI prints for `review` starts Claude Code's own review there. To type a
+command yourself in Claude Code, use `/steepy-apex:review`.
+
+Use the same steepy-apex version in both agents. v1.4.2 and earlier print `next: plan`, which
+newer versions accept, but they may refuse the new form.
+
+The block alone starts the right phase in Claude Code (checked on 2026-12-16) and in Antigravity
+CLI 1.6.3 (checked on 2026-12-23: `plan` in the interactive window and in print mode, `agy -p`;
+`review` in print mode only). The other agents are not verified.
 
 ### Troubleshooting
 
@@ -177,17 +287,23 @@ Update the plugin in your harness, then run `check` in each repository it govern
   the `/plugin` Installed tab updates the plugin. Auto-update can do this on its own, but it is
   off by default for this marketplace: turn it on from the marketplace's menu in the `/plugin`
   Marketplaces tab.
-- **Codex:** run `codex plugin marketplace upgrade steepy-apex`, then start a new session.
+- **Codex:** run `codex plugin marketplace upgrade steepy-apex`, then start a new session. When a
+  release changes the hook script, as v1.5.0 does, Codex skips the hook until you trust it again in
+  `/hooks`.
 - **OpenCode:** change the tag in your `opencode.json` entry to the new release.
 - **Pi:** `pi update <source>` does not move a pinned tag. Remove the old source with
   `pi remove git:github.com/steepy-it/steepy-apex@<old-tag>`, then install the new one with
   `pi install git:github.com/steepy-it/steepy-apex@<new-tag>`.
 - **DeepSeek Harness:** no update command has been checked yet.
+- **Antigravity CLI:** for a submodule, run `git -C .agents/plugins/steepy-apex fetch --tags`,
+  check out the new tag, then `git add .agents/plugins/steepy-apex`. For a clone, run
+  `git -C .agents/plugins/steepy-apex fetch --depth 1 origin tag vX.Y.Z`, then check it out.
+  For every project, run `agy plugin uninstall steepy-apex`, then install the new tag.
 
 For a local checkout, check out the new tag in the checkout first. Then run the same update
 commands for Claude Code and Codex, or restart OpenCode and Pi.
 
-### To the security review release
+### To v1.4.0 (security review)
 
 Finish any gear-3 chain you started on the previous version before you upgrade. An autopilot resume of such a run halts with `missing security reviewer gate`, and a review handoff without `security-review` is refused.
 
@@ -226,10 +342,14 @@ documentation on these dates:
 - Claude Code, 2026-11-19: [Discover plugins](https://code.claude.com/docs/en/discover-plugins)
   and [commands](https://code.claude.com/docs/en/commands).
 - Codex, 2026-11-19 for the marketplace commands and 2026-09-16 for `codex plugin add`:
-  [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins).
+  [Codex plugin packaging](https://developers.openai.com/plugins/build/plugins). Hook trust, 2026-12-16:
+  [Codex hooks](https://learn.chatgpt.com/docs/hooks).
 - OpenCode, 2026-09-16, install commands only: [OpenCode plugins](https://opencode.ai/docs/plugins/).
 - Pi, 2026-11-19: [Pi packages](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/packages.md)
   and the [Pi CLI](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/cli.md).
+- Antigravity CLI, 2026-12-16: [Plugins](https://antigravity.google/docs/plugins) and
+  [Build plugins](https://antigravity.google/docs/build-plugins). Google does not document the
+  `tree/<tag>` install form; we tested it ourselves.
 
 These dates cover each host's documentation only; they are not a test run of steepy-apex
 in that host.

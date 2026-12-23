@@ -721,6 +721,11 @@ export function isLinkedWorktreePointer(text) {
   return LINKED_WORKTREE_POINTER.test(text);
 }
 
+// The folder holds plugin packages, which Antigravity loads from there, and marketplace
+// files such as Codex's `marketplace.json`. The scaffold never writes in it, so every
+// planner and linter walk skips this exact path, whatever its type, without inspecting it.
+export const INSTALLED_PLUGINS_PATH = '.agents/plugins';
+
 function boundedGeneratedEntries(hubRoot) {
   const entries = [];
   let reservedWork;
@@ -742,6 +747,7 @@ function boundedGeneratedEntries(hubRoot) {
     if (reservedInception && stat.dev === reservedInception.dev && stat.ino === reservedInception.ino) return;
     for (const entry of readdirSync(absolute, { withFileTypes: true })) {
       const path = logical ? `${logical}/${entry.name}` : entry.name;
+      if (path === INSTALLED_PLUGINS_PATH) continue;
       const target = join(absolute, entry.name);
       if (entry.isSymbolicLink()) {
         entries.push({ path, kind: 'symlink' });

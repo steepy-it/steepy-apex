@@ -19,7 +19,7 @@ the checklist's reference links explicit. Historical observations do not certify
 
 ## Native evidence boundary
 
-Hermetic fake-harness cases may prove parser, redaction, identity, and false-PASS rejection behavior. They cannot prove a loaded plugin, a skill invocation, generated bootstrap use, or native specialist behavior. Structural locks must keep the eleven-skill, five-harness inventory current and keep Pi/DSH out of invented Steepy headless support; release evidence records those capabilities only after the reproducible native protocol.
+Hermetic fake-harness cases may prove parser, redaction, identity, and false-PASS rejection behavior. They cannot prove a loaded plugin, a skill invocation, generated bootstrap use, or native specialist behavior. Structural locks must keep the eleven-skill, six-harness inventory current and keep Pi/DSH/Antigravity out of invented Steepy headless support; release evidence records those capabilities only after the reproducible native protocol.
 
 ## Conventions
 - `node --test` with the built-in runner; no third-party framework.
@@ -54,10 +54,10 @@ Hermetic fake-harness cases may prove parser, redaction, identity, and false-PAS
   `npm pack --dry-run --json` invocation with a temporary cache and proves no tarball appears in
   the repository; the fake-executable canary exercises only the three supported descriptors and
   proves that tool-trace nonces, incomplete or malformed final responses, extra fields, and wrong
-  nonce order all fail verification, while Pi/DeepSeek are asserted as `NOT RUN` /
+  nonce order all fail verification, while Pi/DeepSeek/Antigravity are asserted as `NOT RUN` /
   `runner-unavailable`; dogfood proves public-CLI
   full-tree idempotence (empty second preview, zero apply, unchanged bytes/mode/mtime). Doc locks
-  keep optional audit claims honest — no five-harness PASS claim while Pi/DSH are unavailable.
+  keep optional audit claims honest — no six-harness PASS claim while Pi/DSH/Antigravity are unavailable.
   The release gate requires automated tests, hub coherence, and product checks only.
 - Cross-script portable composition covers contracts that isolated suites can miss: an empty Project
   description must survive public plan/apply and validation; a root-only Project must parse and gain
@@ -97,8 +97,8 @@ Hermetic fake-harness cases may prove parser, redaction, identity, and false-PAS
   untracked, and mixed work with recovery in a new process; repeated permanently abandoned HALTED
   replay including consumed-goal prefixes; and unreliable verifier refusal with zero repository-local mutation.
 - Fake-runner and injected-Git evidence closes only the scoped runtime slice of APEX-P2-10. It is
-  deterministic behavioral evidence, not a provider acceptance result. The five-provider LIVE
-  matrix remains APEX-P1-04 and stays open while Pi and DeepSeek are `runner-unavailable`.
+  deterministic behavioral evidence, not a provider acceptance result. The six-provider LIVE
+  matrix remains APEX-P1-04 and stays open while Pi, DeepSeek, and Antigravity are `runner-unavailable`.
 
 - Autopilot task-receipt coverage uses real Git and the actual conductor to verify exact Next route, punctuation, whitespace, Unicode, and newline filenames; cumulative fixes; captured-writer restart; report/source drift refusal; and latest-execution approval binding. Subprocess publication crashes prove durable capture resumes without writer redispatch. Resume tests halt runs lacking protocol 2 before dispatch, with no marker and no upgrade. Doc locks retain manual/Gear-4 grammar and lock the three-field autopilot transport. Packaging includes both receipt helpers, protocol prose, and the v2 reviewer schema. These are deterministic regression results, not native model or product-correctness evidence.
 

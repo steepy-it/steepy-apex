@@ -58,10 +58,11 @@ open their Markdown or emit the handoff for `HALTED`, a nonzero exit, or a resul
 
 Alongside the envelope, emit the active harness's native review invocation when known. If native
 invocation syntax is unknown or unavailable, do not invent syntax; emit only the canonical envelope.
+Show both to the user as `manual-handoff.md` says.
 
 ```yaml
 handoff: steepy-apex/v1
-next: review
+next: steepy-apex/review
 required:
   goal: <goal-path>
   loop-ledger: <loop-ledger-path>

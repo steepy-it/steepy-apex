@@ -1,7 +1,7 @@
 # steepy-apex release checklist
 
 Operational checklist for Claude Code community/public distribution, GitHub releases,
-and distribution to OpenAI, OpenCode, Pi, and DeepSeek Harness.
+and distribution to OpenAI, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI.
 Owner: `steepy-it`; repository: `steepy-it/steepy-apex`; plugin: `steepy-apex`.
 Community marketplace install path after approval: `steepy-apex@claude-community`.
 
@@ -19,7 +19,7 @@ Detailed references:
 
 ## Installation
 
-See the [installation guide](docs/installation.md) for all five harnesses, local and
+See the [installation guide](docs/installation.md) for all six harnesses, local and
 GitHub installation, first-run commands, requirements, and troubleshooting.
 The [README quick start](README.md#quick-start) shows the shortest path for each harness.
 
@@ -108,7 +108,8 @@ or downgrade protection.
 **Bump at PR time.** The `review` skill proposes the bump type from the change (fix →
 patch, feature → minor, breaking → major), the user confirms, then `node
 scripts/bump-version.mjs <type>` updates `package.json`, `.claude-plugin/plugin.json`,
-and `.codex-plugin/plugin.json` in three-way lockstep at completion, using one shared target.
+`.codex-plugin/plugin.json`, and `.antigravity-plugin/plugin.json` in four-way lockstep at
+completion, using one shared target.
 A `## vX.Y.Z (YYYY-MM-DD)` section is added to `CHANGELOG.md`. Bump and
 changelog land as one commit on the branch before the PR opens.
 
@@ -127,7 +128,7 @@ bump kind to recover. Owned partial stages are accepted only as exact target-byt
 unexpected stage edits are retained and block. An explicit already-completed target is a
 manifest-write-free no-op; a new patch/minor/major command after completion requests a new bump.
 Run `node scripts/bump-version.mjs --check` before release validation: any remaining transaction
-is incomplete even when all three version fields already match. A process crash before the
+is incomplete even when all four version fields already match. A process crash before the
 journal's atomic publication can leave an unreferenced temporary journal, but cannot publish
 any manifest; it is not mistaken for a pending target or automatically removed as user data.
 
@@ -164,11 +165,12 @@ new main version and must re-bump before it can merge.
 The Claude plugin directory scans the whole plugin folder of the submitted branch, so submit
 the payload branch `claude-directory`, never `main`. The Release workflow appends one commit
 per new version, built by `scripts/publish-directory-branch.mjs` from the release commit minus
-`tests/`, `.github/`, `.codex-plugin/`, `CLAUDE.md`, `hooks/` and `.claude/settings.json`. The
-last two hold the only command hooks, which the directory accepts only from Verified
-organizations, so a directory install has no Stop hook. The branch is append-only and never
-force-pushed. The script copies the release commit's subject through `git log`, so on any host
-that runs it, leave `i18n.logOutputEncoding` and `i18n.commitEncoding` unset or set to UTF-8.
+`tests/`, `.github/`, `.codex-plugin/`, `.antigravity-plugin/`, `CLAUDE.md`, `hooks/`,
+`hooks.json` and `.claude/settings.json`. `hooks/`, `hooks.json` and `.claude/settings.json`
+hold the only command hooks, which the directory accepts only from Verified organizations, so a
+directory install has no Stop hook. The branch is append-only and never force-pushed. The
+script copies the release commit's subject through `git log`, so on any host that runs it,
+leave `i18n.logOutputEncoding` and `i18n.commitEncoding` unset or set to UTF-8.
 
 Before submitting, run:
 
@@ -280,6 +282,12 @@ Use the native Git or package installation route in the [installation guide](doc
 and the hub check in the native host. A separate public
 store submission route has not been established by this release audit. Do not promise a
 store listing or deterministic Gear-3/4 support for this adapter.
+
+### Antigravity CLI
+
+Install from the release tag as described in the [installation guide](docs/installation.md), then check
+skill discovery, `/steepy-plan` and the Stop hook on a real host. No marketplace listing and no
+Gear-3/4 runner are promised for this harness.
 
 ## Rollback
 

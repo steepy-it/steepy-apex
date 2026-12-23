@@ -51,11 +51,12 @@ Autopilot status timestamps must use UTC with three millisecond digits (`YYYY-MM
 ### Step 7 — Hand off
 
 Only after the applicable Gear-2 or Gear-3 gate and lifecycle transition succeed, tell the user the next step is the `implement` skill, using the
-native invocation spelling only when the active harness provides it. In manual drive emit:
+native invocation spelling only when the active harness provides it. In manual drive emit, shown as
+`manual-handoff.md` says:
 
 ```yaml
 handoff: steepy-apex/v1
-next: implement
+next: steepy-apex/implement
 required:
   plan: <plan-path>
 onDemand:

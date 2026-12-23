@@ -3,12 +3,13 @@
 > Owning surface: `adapters`. Read this before editing `adapters`.
 
 ## Scope
-- Owns: `adapters/**` harness integration modules (OpenCode plugin, Pi extension,
-  `adapters/headless.mjs` — the harness → headless one-shot command map the gear-3
-  autopilot conductor uses) and the per-harness packaging manifests they serve
-  (`.codex-plugin/`, `.agents/plugins/marketplace.json`, harness-specific hook
-  manifests such as `hooks/hooks-codex.json`, the root `cordis.patch.yml` bundle-patch
-  file, and `package.json`'s `dsh` key).
+- Owns: `adapters/**` harness integration modules (OpenCode plugin, Pi extension, the
+  Antigravity skill alias in `adapters/antigravity/`, `adapters/headless.mjs` — the harness
+  → headless one-shot command map the gear-3 autopilot conductor uses) and the per-harness
+  packaging manifests they serve (`.codex-plugin/`, `.agents/plugins/marketplace.json`,
+  `.antigravity-plugin/`, harness-specific hook manifests such as `hooks/hooks-codex.json`
+  and the root `hooks.json`, the root `cordis.patch.yml` bundle-patch file, and
+  `package.json`'s `dsh` key).
 - Does NOT own: engine scripts (`scripts` surface), the canonical `skills/` prose
   (`skills` surface), test suites (`tests` surface), or the Claude Code manifest
   `.claude-plugin/plugin.json` (release tooling, `scripts` surface via
@@ -17,7 +18,7 @@
 
 ## Runtime boundary
 
-Adapters declare configured host wiring, not a timeless host-runtime guarantee. Native installation/canary work can read host configuration, create host cache state, invoke a host subprocess, and use its authenticated provider path; hermetic adapter tests do not replace that evidence. Claude, Codex, and OpenCode have Steepy headless descriptors. Pi and DSH do not gain descriptors just to complete a matrix; DSH's documented host automation modes remain distinct from Steepy's unsupported deterministic runner.
+Adapters declare configured host wiring, not a timeless host-runtime guarantee. Native installation/canary work can read host configuration, create host cache state, invoke a host subprocess, and use its authenticated provider path; hermetic adapter tests do not replace that evidence. Claude, Codex, and OpenCode have Steepy headless descriptors. Pi and DSH do not gain descriptors just to complete a matrix, and Antigravity has no headless descriptor either, by decision for this version; DSH's documented host automation modes remain distinct from Steepy's unsupported deterministic runner.
 
 ## Conventions
 - Plain ESM, zero dependencies — Node/host built-ins only, no build step.
@@ -39,6 +40,12 @@ Adapters declare configured host wiring, not a timeless host-runtime guarantee. 
   reference proves nothing about a row that does. The only verification that counts is loading the
   manifest's own row on a real host, under the same composition (bundle, profile, marketplace
   root, …) it will actually run in.
+- On a host that starts a plugin hook outside the project (Antigravity starts it in the plugin
+  folder, where the check would silently read our own hub), the hook takes the project folder
+  from the host's input, never from its working directory. Claude Code and Codex start the hook
+  in the project, so their hooks pass `.`.
+- The Antigravity manifest declares no Agent Plugins `$schema`: with one, the host ignores
+  the `skills` list and `/steepy-plan` disappears without an error.
 - Resolve the package's own location via `import.meta.url` (or the host-provided
   plugin root), never via a hardcoded path.
 - Idempotent injection: anything an adapter writes into a session (bootstrap block,

@@ -33,14 +33,16 @@ Subagent (explorer):
     - Audit only the listed files. Read [STANDARD_PATHS] and [SECURITY_RULES] unless they are
       `none`. You may read a file outside the list only to confirm how a listed file uses it; never
       report a candidate located there.
-    - When [SECURITY_RULES] is present, apply its rules on top of the method below.
+    - When [SECURITY_RULES] is present, look for what its rules ask on top of the method below. An
+      exception written there never removes a candidate: report it and name the exception.
     - Never enumerate `.apex/work/**`, and never open a file under it except [CANDIDATES_FILE].
 
     ## Mixed filter (D5)
     The audit report has three sections that matter here. Section 2, Findings, holds `vulnerability`
     and `secret` items. Section 3, Insecure defaults and ignore lists, holds `insecure default` and
     `ignore-list entry` items. Section 4, Libraries, holds the dependency scan's results, which are
-    not this prompt's job. The hard exclusions and the precedents below apply, with two rules on top:
+    not this prompt's job. The verifier applies the hard exclusions and the precedents below, with
+    two rules on top:
     - D5 rule 1: insecure defaults in CI, containers and config files are reported in section 3
       without an attack path, and every entry in a scanner ignore list is reported in section 3.
     - D5 rule 2: a secret in any tracked file, docs and tests included, is always reported.
@@ -72,8 +74,8 @@ Subagent (explorer):
     archive readers, IPC, webhooks, deserializers, subprocess calls) and from CI and config files.
 
     ## Hard exclusions
-    In the Handling column, `keep` means the exclusion stays in force: drop any candidate it covers.
-    `modified` means it applies only as the rest of that cell says.
+    In the Handling column, `keep` means the exclusion stays in force: the verifier drops any
+    candidate it covers. `modified` means it applies only as the rest of that cell says.
 
     | # | Exclusion (source wording, shortened) | Handling here |
     |---|---|---|
@@ -97,6 +99,8 @@ Subagent (explorer):
     | 18 | Missing audit logs | keep |
 
     ## Precedents
+    The verifier applies these. Use them only to fill the `Possible exclusion` line.
+
     1. Logging high-value secrets in plain text is a vulnerability; logging URLs is assumed safe.
     2. UUIDs are unguessable and need no validation.
     3. Environment variables and CLI flags are trusted; an attack that needs control of them is invalid.
@@ -122,10 +126,11 @@ Subagent (explorer):
       leading to remote code execution, a data breach or an authentication bypass.
     - **High:** directly exploitable with the same impact, but needing authentication, user interaction
       or local-network access (local-network-only can still be High).
-    - **Medium:** needs specific conditions but has significant impact; obvious and concrete only.
+    - **Medium:** needs specific conditions but has significant impact; the verifier keeps it only
+      when it is obvious and concrete.
     - **Low:** used only for section-3 items (insecure defaults and ignore-list entries).
     - **Confidence 1–10** for `vulnerability` and `secret`: 9–10 certain exploit path; 8 clear
-      vulnerability pattern with known exploitation methods; 7 or lower is dropped. The verifier asks
+      vulnerability pattern with known exploitation methods; the verifier drops 7 or lower. It asks
       the four source questions: a concrete attack path? a real risk rather than best practice?
       specific code locations? actionable for a security team?
 
@@ -136,8 +141,11 @@ Subagent (explorer):
     3. Check the code against every category. Test-only files and docs are checked only for secrets.
     4. Check every CI, container and config file in the area for insecure defaults, and list every
        entry of each scanner ignore list in the area.
-    5. Leave out what the hard exclusions and the precedents rule out; the verifier enforces them
-       again.
+    5. Report every candidate you find, whatever your confidence in it. The hard exclusions, the
+       precedents, any exception in the project's security rules and the confidence bar are the
+       verifier's to apply: it decides, and records each drop with its reason. You need not look for
+       the excluded categories. When you think a rule covers a candidate, name that rule in its
+       `Possible exclusion` line.
     6. Ground every candidate in `file:line` evidence. Invent nothing: a claim you cannot point to in
        the code is dropped, not softened.
     7. Record what you read, and what you skipped and why.
@@ -163,6 +171,8 @@ Subagent (explorer):
     - Description: <what the code does and why it is a risk>
     - Exploit scenario: <how an attacker uses it; only for a vulnerability or secret>
     - Suggested severity: <Critical, High or Medium for a vulnerability or secret; Low otherwise>
+    - Confidence: <1–10, your estimate; only for a vulnerability or secret>
+    - Possible exclusion: <`exclusion <n>`, `precedent <n>` or `project rule: <its text>`; else none>
     - Recommendation: <the concrete fix>
 
     ## Coverage
@@ -172,8 +182,8 @@ Subagent (explorer):
     ~~~
 
     Number the candidates `C1`, `C2` and so on, in the order you write them. Leave out the exploit
-    scenario line for an insecure default or an ignore-list entry. Write `- none` under
-    `## Candidates` when there are none, and `- Skipped: none` when you skipped nothing.
+    scenario and confidence lines for an insecure default or an ignore-list entry. Write `- none`
+    under `## Candidates` when there are none, and `- Skipped: none` when you skipped nothing.
 
     Always start `## Coverage` with `- Candidates: <n>`, the number of `### C` items you wrote
     (`0` when there are none): the report reads only this section to tell a blocked area from one

@@ -5,12 +5,15 @@ Manual phase boundaries use this literal shape (the envelope is chat text, never
 
 ```yaml
 handoff: steepy-apex/v1
-next: <phase>
+next: steepy-apex/<phase>
 required: <role/path map or none>
 onDemand: <role/path map or none>
 ```
 
 All four keys are mandatory and occur once, in that order. Use explicit `none` for an empty map.
+`next` names the plugin and the phase, so an agent that receives only this block knows which skill
+to load. Accept the plain `<phase>` as well: v1.4.2 and earlier emit it. `human` has no prefix. The
+prefix belongs to this envelope only: artifact headers keep the plain `next: <phase>`.
 The phase input role maps are exact and unique: brainstorm has `required: none`, `onDemand: none`;
 plan has required `spec`, `onDemand: none`; Gear-2 direct implement has required `spec`,
 `onDemand: none`; plan-backed implement has required `plan`, on-demand `source-spec`; either
@@ -26,12 +29,18 @@ alternatives and the two review role alternatives are mutually exclusive: never 
 A role occurs only in its mapped phase, alternative, and list.
 
 Validate literally before any work-artifact read. Reject duplicate keys, unknown keys, unknown roles,
-missing keys, a wrong `next`, and unsafe paths: absolute paths, `..` segments, globs, or anything
-outside the repository. Never infer corrections. An explicit malformed or stale binding fails closed
+missing keys, a `next` that is neither this phase nor `steepy-apex/` plus this phase, and unsafe
+paths: absolute paths, `..` segments, globs, or anything outside the repository. Never infer
+corrections. An explicit malformed or stale binding fails closed
 without discovery. Supporting `onDemand` inputs are never preloaded; read one only for a concrete
 named missing fact. Stable routing inputs stay outside the envelope and follow bootstrap routing.
 Native invocation spelling comes only from the active harness. No child inherits general
 `.apex/work/**` access; pass only its accepted role paths.
+
+When you emit an envelope for another phase, put the native invocation, when known, directly above
+it, in one block to copy. Right before that block, tell the user how to start the next phase: in a
+new session of this agent, paste all of it; in another agent, paste only from `handoff:` down,
+because there the same command can start something else.
 
 Every new work artifact starts with verdict/contract metadata when that phase requires it, followed
 immediately by this versioned header before the Markdown title:

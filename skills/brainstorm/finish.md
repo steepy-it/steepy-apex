@@ -44,11 +44,11 @@ The preflight belongs to the gear-3 approval, not to the drive choice; gears 1-2
 
 Once the user approves the spec, ask one more question: drive `manual` or `autopilot`?
 
-- **`manual`** (default) → acknowledge the choice and state the approved spec's relative path (`.apex/work/specs/<spec-basename>.md`). When the active harness exposes the native plan invocation spelling, emit it; otherwise do not invent one. Then emit this canonical envelope and proceed to Step 8:
+- **`manual`** (default) → acknowledge the choice and state the approved spec's relative path (`.apex/work/specs/<spec-basename>.md`). When the active harness exposes the native plan invocation spelling, emit it; otherwise do not invent one. Then emit this canonical envelope, shown to the user as `manual-handoff.md` says, and proceed to Step 8:
 
   ```yaml
   handoff: steepy-apex/v1
-  next: plan
+  next: steepy-apex/plan
   required:
     spec: <exact-spec-path>
   onDemand: none
@@ -81,11 +81,11 @@ Drive mode adds nothing to the manual path: no new question is asked at gears 1-
 
 **Gear 2, default direct route.** After Step 5.5 and Step 6 succeed, set the spec header to
 `status: READY`, retain `next: implement`, and tell the user the next step is the `implement` skill
-(invoke it the way the active harness invokes skills). Emit:
+(invoke it the way the active harness invokes skills). Emit, shown as `manual-handoff.md` says:
 
 ```yaml
 handoff: steepy-apex/v1
-next: implement
+next: steepy-apex/implement
 required:
   spec: <exact-spec-path>
 onDemand: none

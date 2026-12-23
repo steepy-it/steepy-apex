@@ -69,7 +69,7 @@ not a guarantee that every model is available to every account or host.
 |---|---|
 | Claude Code and Codex | The deterministic runners pass the tier’s configured model explicitly. In interactive workflows, skills request explicit subagent model selection where the host supports it. |
 | OpenCode | Interactive tier agents require a configured model pinned to a mapped provider. Headless selection requires an injected verified mapping; without one, selection falls back to the session model and reports that limitation. |
-| Pi and DeepSeek Harness | The current Steepy adapters use the session model and record that limitation; they do not provide per-task model switching or deterministic Gear-3/4 runners. |
+| Pi, DeepSeek Harness, and Antigravity CLI | The current Steepy adapters use the session model and record that limitation; they do not provide per-task model switching or deterministic Gear-3/4 runners. |
 
 Selection stays within the configured provider; Steepy does not automatically shop across
 providers or switch accounts to find a lower price. When the host cannot apply a tier,
@@ -116,7 +116,7 @@ Two drive modes decide who pushes the button between phases: **manual** (default
 
 The generated bootstrap remains a navigation router only: it reads the root and hub index, resolves the owning surface, minimum docs, specialist, and semantic workflow skill. Workflow-state inspection and ceremony stay inside the invoked gear-aware skills.
 
-Between phases, each skill hands the next one an exact list of files to read and never picks a recent file on its own. The handoff rules, and how a task that needed unplanned discovery is flagged for review, are in [architecture](architecture.md#gear-3-phase-context-and-handoffs).
+Between phases, each skill hands the next one an exact list of files to read and never picks a recent file on its own. In manual drive that list is a short block at the end of the phase: paste it in a new session, of the same agent or of [another one](installation.md#switching-agents-between-phases). The handoff rules, and how a task that needed unplanned discovery is flagged for review, are in [architecture](architecture.md#gear-3-phase-context-and-handoffs).
 
 ### Security review
 
@@ -150,7 +150,7 @@ If an interruption (`SIGINT`, `SIGTERM`, or terminal hangup), an explicit safety
 
 ## Gear 4: Loop Engineer
 
-- **Gear-4 terminal controller** — Runs a ratified machine-verifiable goal under mandatory commit authorization, a mutation-attempt budget, blast-radius enforcement, and crash-safe resume. It produces four clean outcomes after whole-branch review; deterministic CLI runners are available for Claude, Codex, and OpenCode, while Pi and DeepSeek refuse explicitly as `runner-unavailable`. Fake-runner coverage is runtime-only evidence; the future five-provider LIVE matrix remains open.
+- **Gear-4 terminal controller** — Runs a ratified machine-verifiable goal under mandatory commit authorization, a mutation-attempt budget, blast-radius enforcement, and crash-safe resume. It produces four clean outcomes after whole-branch review; deterministic CLI runners are available for Claude, Codex, and OpenCode, while Pi, DeepSeek, and Antigravity refuse explicitly as `runner-unavailable`. Fake-runner coverage is runtime-only evidence; the future six-provider LIVE matrix remains open.
 
 Gear 4 now runs through a deterministic terminal controller. You ratify one exact `READY` **goal
 contract** — goal, surface, verifier, boolean/metric mode, metric direction when applicable,
@@ -186,11 +186,11 @@ PR.
 The later terminal-review approval is distinct from the controller's branch-review verdict: it may
 approve faithful negative completion without declaring goal success.
 
-The CLI supports deterministic headless runners for Claude, Codex, and OpenCode. Pi and DeepSeek
-remain explicit `runner-unavailable` results and never fall back to an inline model loop. The
-hostile crash/replay suite supplies fake-runner behavioral evidence for the provider-neutral
-runtime; it is not five-provider LIVE evidence. That future matrix remains open
-while those two runner descriptors are unavailable.
+The CLI supports deterministic headless runners for Claude, Codex, and OpenCode. Pi, DeepSeek,
+and Antigravity remain explicit `runner-unavailable` results and never fall back to an inline
+model loop. The hostile crash/replay suite supplies fake-runner behavioral evidence for the
+provider-neutral runtime; it is not six-provider LIVE evidence. That future matrix remains open
+while those three runner descriptors are unavailable.
 
 ## Specs and plans stay local
 

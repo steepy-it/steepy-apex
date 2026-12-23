@@ -388,7 +388,7 @@ is reachable from its SKILL.md.
 ## Multi-harness distribution
 
 Steepy Apex ships as one **shared canonical core + native adapters** for Claude Code,
-Codex, OpenCode, Pi, and DeepSeek Harness: the eleven skills in `skills/` are the single source of behavior,
+Codex, OpenCode, Pi, DeepSeek Harness, and Antigravity CLI: the eleven skills in `skills/` are the single source of behavior,
 served verbatim to every harness; per-harness manifests and thin runtime adapters
 (`adapters/**`) do the wiring. Core-portability rules:
 
@@ -426,8 +426,8 @@ served verbatim to every harness; per-harness manifests and thin runtime adapter
 
 ## Versioning & release
 
-- Explicit semver in `package.json` + `.claude-plugin/plugin.json` + `.codex-plugin/plugin.json`,
-  always in three-way lockstep (`scripts/bump-version.mjs`; drift guarded by
+- Explicit semver in `package.json` + `.claude-plugin/plugin.json` + `.codex-plugin/plugin.json` + `.antigravity-plugin/plugin.json`,
+  always in four-way lockstep (`scripts/bump-version.mjs`; drift guarded by
   `tests/release-metadata.test.mjs`). Marketplace users receive updates ONLY when the
   version bumps.
 - PATCH = bugfix, MINOR = feature, MAJOR = breaking.
@@ -440,9 +440,9 @@ served verbatim to every harness; per-harness manifests and thin runtime adapter
   `claude-directory`, never `main`. Each new version appends one commit built by
   `scripts/publish-directory-branch.mjs`, parented on the previous payload commit and
   never force-pushed. The payload is the release commit's tracked tree minus the
-  root-anchored denylist `tests/`, `.github/`, `.codex-plugin/`, `CLAUDE.md`, `hooks/`,
-  `.claude/settings.json`; no file content is rewritten, so fixes land on `main` and both
-  channels share them. Why: the
+  root-anchored denylist `tests/`, `.github/`, `.codex-plugin/`, `.antigravity-plugin/`,
+  `CLAUDE.md`, `hooks/`, `hooks.json`, `.claude/settings.json`; no file content is
+  rewritten, so fixes land on `main` and both channels share them. Why: the
   directory scans the whole plugin folder and puts every version that ships dev files
   referencing images or credential-shaped names into reviewer holds. The payload removes
   those dev-file causes, but the scanner is heuristic and can still raise reviewer holds:
@@ -462,7 +462,7 @@ served verbatim to every harness; per-harness manifests and thin runtime adapter
 ## Release commit messages
 
 Release commits use `vX.Y.Z - <short release summary>` with the same version as the
-three manifests, changelog heading, and release tag. Use a concise English summary
+four manifests, changelog heading, and release tag. Use a concise English summary
 without private paths, personal contact details, or internal work references.
 The initial public release uses `v1.0.0 - Release Steepy Apex`. Subsequent releases
 retain the public history and follow the same message format.

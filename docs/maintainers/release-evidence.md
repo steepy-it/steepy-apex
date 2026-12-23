@@ -18,17 +18,17 @@ node scripts/validate-release-evidence.mjs
 
 The command reads `docs/native-test-evidence.json` and authenticates every referenced
 redacted artifact against `docs/native-test-evidence.md`; it never invokes Claude Code,
-Codex, OpenCode, Pi, DeepSeek Harness, or an authenticated provider. Missing real current
+Codex, OpenCode, Pi, DeepSeek Harness, Antigravity CLI, or an authenticated provider. Missing real current
 evidence fails this optional check; it does not block publication. Hermetic synthetic records in the unit suite test
 the validator but are not product acceptance evidence. The schema validates documented records;
 it does not prove that a provider ran, so reviewers must still establish the live
 provenance before committing either evidence file.
 
 The v1 document is a closed object with `schemaVersion: 1` and `records`. It requires
-exactly these IDs: `plugin-preflight`, `claude-code`, `codex`, `opencode`, `pi`, and
-`deepseek-harness`. Every record contains `sourceRevision` (a full commit SHA),
-`payloadSha256`, `productVersion`, `host` (`name`, `version`, `platform`, `profile`),
-`observedAt`, `installation` (`method` and the complete composition), `checks`, a
+exactly these IDs: `plugin-preflight`, `claude-code`, `codex`, `opencode`, `pi`,
+`deepseek-harness`, and `antigravity-cli`. Every record contains `sourceRevision` (a full
+commit SHA), `payloadSha256`, `productVersion`, `host` (`name`, `version`, `platform`,
+`profile`), `observedAt`, `installation` (`method` and the complete composition), `checks`, a
 redacted artifact path plus SHA-256 digest, and a `PASS` result. Evidence expires after
 30 days, cannot be future-dated, and every capability result must be `PASS`; missing,
 failed, skipped, pending, stale, incomplete, digest-mismatched, version-mismatched, or
@@ -43,7 +43,7 @@ check. This deliberately is not a general secret scanner or proof that arbitrary
 secret-free. Evidence authors and reviewers remain responsible for complete human redaction before
 committing the bounded evidence files.
 
-All six records must name one canonical source revision. The validator requires that commit to
+All seven records must name one canonical source revision. The validator requires that commit to
 be available and reachable from the current checkout, materializes its package projection from
 committed tree paths, modes, and blob bytes (not archive output), and compares the current and
 source product inputs by exact canonical path, mode, and bytes. Only
@@ -62,13 +62,15 @@ The required capability IDs are:
 - Pi: `package-extension-load`, `skill-invocation`, `session-transitions`.
 - DeepSeek Harness: `plugin-load`, `commands`, `model-callable-skill-tool`,
   `bootstrap-lifecycle`.
+- Antigravity CLI (`antigravity-cli`): the same first five checks plus
+  `stop-hook-continuation` and `plan-alias-invocation`.
 
 `payloadSha256` hashes a domain marker plus every `npm pack` product input's canonical
 path, file mode, and exact bytes in sorted order. Only `docs/native-test-evidence.json`,
 `docs/native-test-evidence.md`, and `docs/release-audit-remediation.md` are excluded; no
 documentation directory or path family is excluded. Consequently an evidence-only commit can
 bind the already-tested product without claiming new product bytes were exercised, while any
-other shipped change invalidates the evidence. All three manifests must carry the same
+other shipped change invalidates the evidence. All four manifests must carry the same
 canonical safe-integer X.Y.Z version, the matching changelog heading must exist, and an
 incomplete version transaction refuses the gate.
 

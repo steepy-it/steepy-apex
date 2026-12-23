@@ -43,13 +43,18 @@ export const PROVIDER_MODEL_MAPPINGS = Object.freeze({
     DEEPSEEK_MODEL_MAPPING_SOURCE,
     'deepseek/deepseek-flash', 'deepseek/deepseek-v4-pro', 'deepseek/deepseek-v4-pro',
   ),
-  // 5.5 snapshot ids (human-ratified 2026-11-17). OpenCode accepts only
-  // catalog ids: the family words `anthropic/haiku|sonnet|opus` are not in its
-  // catalog and fail as "Model unavailable". Fable stays off the ladder.
+  // Sonnet 5.6 and Opus 5.6 snapshot ids; Haiku 5.5 is still the current
+  // Haiku (human-ratified 2026-12-22). OpenCode accepts only catalog ids: the
+  // family words `anthropic/haiku|sonnet|opus` are not in its catalog and fail
+  // as "Model unavailable". Fable stays off the ladder. Opus 5.6 needs 30-day
+  // data retention: under zero data retention the API returns a 400 unless the
+  // workspace turns retention on or Anthropic confirms the organization is
+  // eligible. Opus 5.5 has no such limit; a user-defined `steepy-most-capable`
+  // agent keeps it, because the adapter never overwrites an existing entry.
   anthropic: tierRows(
     ANTHROPIC_MODEL_MAPPING_SOURCE,
-    'anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-5', 'anthropic/claude-opus-5-5',
-    '2026-11-17',
+    'anthropic/claude-haiku-5-5', 'anthropic/claude-sonnet-5-6', 'anthropic/claude-opus-5-6',
+    '2026-12-22',
   ),
   // GPT-6 ladder (human-ratified 2026-12-14): gpt-6.2-sol ("Latest",
   // price-performance balance) supersedes gpt-6.1-sol at the same price
@@ -67,12 +72,13 @@ export const PROVIDER_MODEL_MAPPINGS = Object.freeze({
 
 // Claude Code keeps its own family aliases instead of the pinned anthropic
 // snapshots above: `haiku`/`sonnet`/`opus` resolve to the newest model on the
-// Anthropic API (Haiku/Sonnet/Opus 5.5 on 2026-11-17) and to the provider's
-// own id on Bedrock, Google Cloud and Foundry, where snapshot ids differ.
+// Anthropic API (Haiku 5.5, Sonnet 5.6 and Opus 5.6 on 2026-12-22) and to the
+// provider's own id on Bedrock, Google Cloud and Foundry, where snapshot ids
+// differ.
 const ANTHROPIC_ALIAS_ROWS = tierRows(
   ANTHROPIC_ALIAS_SOURCE,
   'haiku', 'sonnet', 'opus',
-  '2026-11-17',
+  '2026-12-22',
 );
 
 const tierModels = (rows) => Object.freeze({
