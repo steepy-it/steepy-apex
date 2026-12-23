@@ -7,7 +7,9 @@ import { describe, it } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { bareModelMappingsForHarness, EFFORT_LEVELS } from '../adapters/model-mappings.mjs';
-import { assertRunnerEffort, boundedProbe, resolveRunnerLaunch } from '../scripts/runner-launch.mjs';
+import {
+  assertRunnerEffort, boundedProbe, createPermissionObserver, guardRule, resolveRunnerLaunch,
+} from '../scripts/runner-launch.mjs';
 
 async function inTempDir(body) {
   const dir = mkdtempSync(join(tmpdir(), 'steepy-runner-launch-'));
@@ -113,14 +115,14 @@ describe('resolveRunnerLaunch without a probe', () => {
   it('keeps the choice of a claude run', async () => {
     for (const effort of [undefined, 'max']) {
       const launch = await resolveRunnerLaunch('claude', { cwd: '/repo', effort, probe: noProbe });
-      assert.deepEqual(launch, { effort, effortReason: null });
+      assert.deepEqual(launch, { effort, effortReason: null, refusal: null });
       assert.ok(Object.isFrozen(launch));
     }
   });
 
   it('passes no effort to opencode', async () => {
     const launch = await resolveRunnerLaunch('opencode', { cwd: '/repo', probe: noProbe });
-    assert.deepEqual(launch, { effort: undefined, effortReason: null });
+    assert.deepEqual(launch, { effort: undefined, effortReason: null, refusal: null });
     assert.ok(Object.isFrozen(launch));
   });
 
@@ -130,8 +132,9 @@ describe('resolveRunnerLaunch without a probe', () => {
   });
 });
 
-const HELP_WITH_EFFORT = 'Usage: codex exec [OPTIONS]\n\n      --effort <LEVEL>\n          Reasoning effort\n';
-const HELP_WITHOUT_EFFORT = 'Usage: codex exec [OPTIONS]\n\n      --model <MODEL>\n';
+const HELP_WITH_EFFORT = 'Usage: codex exec [OPTIONS]\n\n      --effort <LEVEL>\n          Reasoning effort\n      --approve-for-me\n';
+const HELP_WITHOUT_EFFORT = 'Usage: codex exec [OPTIONS]\n\n      --model <MODEL>\n      --approve-for-me\n';
+const HELP_WITHOUT_GUARD = 'Usage: codex exec [OPTIONS]\n\n      --effort <LEVEL>\n';
 const NO_EFFORT_REASON = 'this codex exec has no --effort; it needs Codex 0.180.0 or later';
 const SECRET = 'SECRET-FROM-THE-COMMAND';
 
@@ -231,6 +234,7 @@ describe('resolveRunnerLaunch on codex', () => {
       },
       effort: undefined,
       effortReason: null,
+      refusal: null,
     });
     assert.ok(Object.isFrozen(launch));
   }));
@@ -299,6 +303,18 @@ describe('resolveRunnerLaunch on codex', () => {
     assert.equal(launch.effort, null);
   });
 
+  it('refuses a Codex whose help has no automatic approval review', () => withFakeCodex(
+    { help: printing(HELP_WITHOUT_GUARD) },
+    async (dir) => assert.equal(
+      (await resolveCodex(dir)).refusal, 'this codex exec has no --approve-for-me; update Codex',
+    ),
+  ));
+
+  it('does not refuse on a help it could not read', () => withFakeCodex(
+    { help: `${printing(HELP_WITHOUT_GUARD)}\nexit 2` },
+    async (dir) => assert.equal((await resolveCodex(dir)).refusal, null),
+  ));
+
   for (const [name, help] of [
     ['has no --effort option', printing(HELP_WITHOUT_EFFORT)],
     ['fails', `${printing(HELP_WITH_EFFORT)}\nexit 2`],
@@ -312,4 +328,20 @@ describe('resolveRunnerLaunch on codex', () => {
       }
     }));
   }
+});
+
+describe('permissions of an unattended child', () => {
+  it('gives a rule to the harnesses with a guard, and none to OpenCode', () => {
+    for (const harness of ['claude', 'codex']) assert.match(guardRule(harness), /denied for good/);
+    assert.equal(guardRule('opencode'), null);
+  });
+
+  it('names each refused tool once, and nothing when none was refused', () => {
+    const observer = createPermissionObserver();
+    for (const envelope of [undefined, { event: 'completed', metadata: {} }]) observer.observe(envelope);
+    assert.equal(observer.summary(), null);
+    observer.observe({ event: 'completed', metadata: { deniedTools: ['Bash', 'Write'] } });
+    observer.observe({ event: 'completed', metadata: { deniedTools: ['Bash'] } });
+    assert.equal(observer.summary(), 'permission denied to Bash, Write');
+  });
 });

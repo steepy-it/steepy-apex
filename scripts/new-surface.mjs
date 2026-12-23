@@ -33,6 +33,7 @@ import {
   withProjectScaffoldLock,
 } from './project-scaffold.mjs';
 import { collectViolations } from './validate-hub.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 // Safe slug: lowercase alphanumerics and hyphens, must start with an alphanumeric.
 // Rejects path separators, '..', dots, and anything that could escape the target dir.
@@ -586,4 +587,4 @@ export function main(argv = process.argv.slice(2)) {
   return 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main());
+if (isDirectRun(import.meta.url)) process.exit(main());

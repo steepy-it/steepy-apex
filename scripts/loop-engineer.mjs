@@ -21,7 +21,6 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
-import { pathToFileURL } from 'node:url';
 
 import { headlessCommand } from '../adapters/headless.mjs';
 import { decodeHeadlessEvent } from '../adapters/headless-events.mjs';
@@ -42,7 +41,9 @@ import {
   assertTimingMs, convergeProcessGroup, processGroupsSupported, signalProcessGroup,
 } from './process-group.mjs';
 import { writeAllSync } from './write-all.mjs';
-import { assertRunnerEffort, resolveRunnerLaunch } from './runner-launch.mjs';
+import {
+  assertRunnerEffort, createPermissionObserver, guardRule, resolveRunnerLaunch,
+} from './runner-launch.mjs';
 import {
   WORKFLOW_EVENT_SCHEMA_VERSION,
   classifyCommitReconciliation,
@@ -54,6 +55,7 @@ import {
   validateTerminalState,
   validateWorkflowEvent,
 } from './workflow-state.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const GOAL_FIELDS = Object.freeze([
   'goal', 'surface', 'verifier', 'mode', 'metric-direction', 'budget', 'blast-radius', 'notes',
@@ -1388,6 +1390,11 @@ function dispatchTier(state) {
     : 'standard';
 }
 
+// Names a permission problem in a stop reason, when the child had one.
+function permissionClause(result) {
+  return result?.permissionNote ? ` — ${result.permissionNote}` : '';
+}
+
 // What a descriptor says it was launched with, for the events that record it.
 function launchEvidence(descriptor) {
   return Object.fromEntries(['effort', 'modelSource', 'modelSourceReason']
@@ -1975,7 +1982,7 @@ export async function runLoopController(goalPath, options = {}) {
         });
         const report = reportBytes.toString('utf8');
         if (reviewResult === null || reviewResult.error || reviewResult.status !== 0) {
-          fail('REVIEW_FAILED', 'reviewer did not complete successfully');
+          fail('REVIEW_FAILED', `reviewer did not complete successfully${permissionClause(reviewResult)}`);
         }
         const afterReviewSnapshot = captureGitSnapshot(repoRoot, options.git, reviewerOutputs);
         const afterReviewHead = validateGitIdentity(options.git.head(repoRoot));
@@ -2289,11 +2296,11 @@ export async function runLoopController(goalPath, options = {}) {
         expect: 'work-output', family: 'runner-report', encoding: 'utf8',
       });
       if (childResult === null || childResult.error || childResult.status !== 0) {
-        return reconciliationHalt(`attempt ${attempt} did not complete successfully`);
+        return reconciliationHalt(`attempt ${attempt} did not complete successfully${permissionClause(childResult)}`);
       }
       const envelope = parseChildEnvelope(persisted.output, { expectedArtifact: paths.reportPath });
       if (['BLOCKED', 'NEEDS_CONTEXT'].includes(envelope.status)) {
-        return reconciliationHalt(`implementer returned ${envelope.status}`);
+        return reconciliationHalt(`implementer returned ${envelope.status}${permissionClause(childResult)}`);
       }
       if (validateGitIdentity(options.git.head(repoRoot)) !== expectedParent) {
         return reconciliationHalt('model child moved HEAD outside controller ownership');
@@ -2543,6 +2550,7 @@ export function runStreamingHeadlessDescriptor(descriptor, harness, cwd, options
       harness,
       options.terminalResponseLimit ?? TERMINAL_RESPONSE_LIMIT,
     );
+    const permissionObserver = createPermissionObserver();
     let stderrDiagnostic = '';
     const framers = {
       stdout: new LineFramer({ sourceStream: 'stdout' }),
@@ -2567,6 +2575,7 @@ export function runStreamingHeadlessDescriptor(descriptor, harness, cwd, options
         return;
       }
       if (result.degradation) degraded = true;
+      permissionObserver.observe(result.envelope);
       const rawResult = writer.write({ raw: result.raw }, { source });
       if (!rawResult.ok) return;
       correlator.accept(frame.line, frame.sourceStream);
@@ -2663,6 +2672,7 @@ export function runStreamingHeadlessDescriptor(descriptor, harness, cwd, options
         retainedBytes: correlated.retainedBytes + Buffer.byteLength(stderrDiagnostic, 'utf8'),
         evidencePersisted: true,
         degraded,
+        permissionNote: permissionObserver.summary(),
         error: bridgeError ?? leaderResult.error ?? convergenceError,
       });
     };
@@ -2924,7 +2934,8 @@ export function createCliGitAdapter() {
 export function cliDependencies({ launch = {} } = {}) {
   // One builder for every child, so runner and reviewer launch with the same settings.
   const describe = (harness, prompt, descriptorInput) => {
-    const descriptor = headlessCommand(harness, prompt, {
+    const guard = guardRule(harness);
+    const descriptor = headlessCommand(harness, guard === null ? prompt : `${prompt}\n\n${guard}`, {
       ...descriptorInput,
       ...(launch.modelMappings === undefined ? {} : { modelMappings: launch.modelMappings }),
       ...(launch.effort === undefined ? {} : { effort: launch.effort }),
@@ -3079,6 +3090,10 @@ export async function main(argv = process.argv.slice(2), io = {}) {
     });
     const line = launchLine(values.harness, launch);
     if (line !== null) stderr.write(`${line}\n`);
+    if (launch.refusal) {
+      stderr.write(`loop-engineer: refusing to run: ${launch.refusal}\n`);
+      return 1;
+    }
     const result = await runLoopController(values.goal, {
       ...cliDependencies({ launch }),
       repoRoot: values['repo-root'],
@@ -3106,7 +3121,6 @@ export async function main(argv = process.argv.slice(2), io = {}) {
   }
 }
 
-const invokedPath = process.argv[1] ? pathToFileURL(resolve(process.argv[1])).href : null;
-if (invokedPath === import.meta.url) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = await main();
 }

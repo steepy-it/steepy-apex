@@ -41,7 +41,6 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, relative, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { verifyImplementReviews, captureRetainedApproval } from './reviewer-response.mjs';
 import { headlessCommand } from '../adapters/headless.mjs';
@@ -63,6 +62,7 @@ import {
   inspectResumeInputs,
   manifestReferencePrompt,
   materializeSuccessCriteria,
+  parseSuccessCriteria,
   planPhaseContext,
   reviewPhaseContext,
   specPhaseContext,
@@ -70,7 +70,9 @@ import {
   writeContextManifest,
 } from './autopilot-context.mjs';
 import { assertSafeLine, assertSafeRelPath } from './sanitize.mjs';
-import { assertRunnerEffort, boundedProbe, resolveRunnerLaunch } from './runner-launch.mjs';
+import {
+  assertRunnerEffort, boundedProbe, createPermissionObserver, guardRule, resolveRunnerLaunch,
+} from './runner-launch.mjs';
 import { assertTimingMs, convergeProcessGroup, processGroupsSupported } from './process-group.mjs';
 import {
   classifyWorkflowStart,
@@ -88,6 +90,7 @@ import {
   readWorkPath,
   writeWorkPath,
 } from './work-paths.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const KNOWN_KEYS = Object.freeze({
   drive: 'drive',
@@ -421,11 +424,14 @@ export function phasePrompt(phase, specPath, correlation = {}) {
   const userEffort = correlation.effort === undefined
     ? []
     : [`The user chose effort \`${correlation.effort}\` for this whole run (\`--effort\`): pass it at every subagent launch, unless the specialist's own file sets one.`];
+  const guard = guardRule(correlation.harness);
+  const permissions = guard === null ? [] : [guard];
   if (correlation.manifestPath !== undefined) {
     return [
       ...manifestReference,
       'Unattended autopilot: never ask questions or wait for a human; never push, bump versions, or open PRs.',
       `If unresolvable, append correlated \`BLOCKED\` to \`${STATUS_FILE_NAME}\`; exit non-zero.`,
+      ...permissions,
       ...userEffort,
     ].join(' ');
   }
@@ -440,6 +446,7 @@ export function phasePrompt(phase, specPath, correlation = {}) {
     `\`${STATUS_FILE_NAME}\` (in .apex/work/tasks/<spec-basename>/) and exit non-zero.`,
     ...manifestReference,
     ...identity,
+    ...permissions,
     ...userEffort,
   ].join(' ');
 }
@@ -1869,9 +1876,11 @@ export async function runConductor(specPath, opts = {}) {
     return 1;
   }
 
+  let specText;
   let contract;
   try {
-    contract = parseContract(readWorkPath(cwd, specRelPath, { expect: 'spec', encoding: 'utf8' }));
+    specText = readWorkPath(cwd, specRelPath, { expect: 'spec', encoding: 'utf8' });
+    contract = parseContract(specText);
   } catch (err) {
     console.error(`autopilot: cannot read the contract at ${absSpec}: ${err.message}`);
     return 1;
@@ -1887,6 +1896,12 @@ export async function runConductor(specPath, opts = {}) {
 
   // Refuse before touching the filesystem: a refused run leaves no trace.
   const violations = contractViolations(contract, branch);
+  // The review phase needs these criteria: check them now, not after the implementation.
+  try {
+    parseSuccessCriteria(specText, { section: true, label: 'criteria source' });
+  } catch (err) {
+    violations.push(err.message);
+  }
   if (violations.length > 0) {
     console.error(`autopilot: refusing to drive ${absSpec}`);
     for (const v of violations) console.error(`  - ${v}`);
@@ -2118,6 +2133,7 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
   const launch = completedPrefix < PHASES.length
     ? await resolveRunnerLaunch(contract.harness, { cwd, effort: opts.effort, probe: opts.launchProbe })
     : null;
+  if (launch?.refusal) return halt(launch.refusal);
 
   for (const [index, phase] of PHASES.entries()) {
     if (index < completedPrefix) continue;
@@ -2194,7 +2210,9 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
       console.error(`autopilot: ${line}`);
     }
 
-    const prompt = phasePrompt(phase, absSpec, { runId, attempt, manifestPath, effort: opts.effort });
+    const prompt = phasePrompt(phase, absSpec, {
+      runId, attempt, manifestPath, effort: opts.effort, harness: contract.harness,
+    });
     // OpenCode is the one harness with no built-in tier table: when the
     // effective model pin resolves to a mapped provider, the conductor
     // supplies the shared tier record; otherwise no modelMappings key is
@@ -2335,6 +2353,7 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
     }
 
     const statusOffset = readStatus(cwd, statusPath).length;
+    const permissionObserver = createPermissionObserver();
 
     const result = await runChild({
       cmd: command.cmd,
@@ -2389,7 +2408,10 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
         halt(`${identity} interrupted by ${reason}; child killed`);
       },
       onDegradation: reportDegradation,
-      onDecodedEvent: observeUsage,
+      onDecodedEvent: (envelope) => {
+        permissionObserver.observe(envelope);
+        observeUsage(envelope);
+      },
       onSessionIdentified: (sessionId, nativeSession) => {
         const open = nativeSession?.open ?? 'unavailable';
         const resume = nativeSession?.resume ?? 'unavailable';
@@ -2426,20 +2448,22 @@ async function driveLocked(contract, absSpec, runDir, statusPath, opts) {
 
     const phaseStatus = readStatus(cwd, statusPath).slice(statusOffset);
     const marker = haltMarker(phaseStatus, phase);
+    const permissionNote = permissionObserver.summary();
+    const permissions = permissionNote === null ? '' : ` — ${permissionNote}`;
 
     if (result.code !== 0) {
       const exited = result.code === null ? `on signal ${result.signal}` : `${result.code}`;
       const recorded = marker ? ` — child recorded ${marker.event}: ${marker.note}` : '';
       return halt(
-        `${identity}: child exited ${exited}; see ${readableName} (aggregate ${aggregateName})${recorded}`,
+        `${identity}: child exited ${exited}; see ${readableName} (aggregate ${aggregateName})${recorded}${permissions}`,
       );
     }
     if (marker) {
-      return halt(`${phase}: child recorded ${marker.event}: ${marker.note}`);
+      return halt(`${phase}: child recorded ${marker.event}: ${marker.note}${permissions}`);
     }
     if (!childCompleted(phaseStatus, phase, { runId, phase, attempt })) {
       return halt(
-        `${identity}: phase exited 0 without recording its completion marker (${COMPLETION_EVENT[phase]}); see ${readableName} (aggregate ${aggregateName})`,
+        `${identity}: phase exited 0 without recording its completion marker (${COMPLETION_EVENT[phase]}); see ${readableName} (aggregate ${aggregateName})${permissions}`,
       );
     }
     if (phase === 'implement') {
@@ -2495,6 +2519,6 @@ export async function main(argv = process.argv.slice(2), opts = {}) {
   });
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exit(await main());
 }

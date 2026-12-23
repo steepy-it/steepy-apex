@@ -42,6 +42,22 @@ function decoded(line, eventContext) {
 }
 
 describe('headless event decoder', () => {
+  it('reports the names of the tools Claude Code refused, never their input', () => {
+    const line = (event) => JSON.stringify({ session_id: 's1', ...event });
+    const denials = [
+      { tool_name: 'Bash', tool_input: { command: 'SECRET-COMMAND' } },
+      { tool_name: 'two words' }, null, { tool_input: {} },
+    ];
+    for (const [subtype, event] of [['success', 'completed'], ['error', 'failed']]) {
+      const ended = decoded(line({ type: 'result', subtype, result: 'x', permission_denials: denials }), context('claude'));
+      assert.equal(ended.event, event);
+      assert.deepEqual(ended.metadata.deniedTools, ['Bash']);
+      assert.doesNotMatch(JSON.stringify(ended), /SECRET-COMMAND/);
+    }
+    const clean = decoded(line({ type: 'result', subtype: 'success', result: 'x', permission_denials: [] }), context('claude'));
+    assert.ok(!('deniedTools' in clean.metadata));
+  });
+
   it('decodes Claude stream-json lifecycle, messages, tool calls, completion, failure, and explicit parentage', () => {
     const source = lines('claude.jsonl');
     assert.match(

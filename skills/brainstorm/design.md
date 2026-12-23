@@ -61,7 +61,7 @@ For every new gear-2 and gear-3 spec, use this canonical machine-readable metada
 - `- **Cross-cutting surfaces:** \`<surface>\`, ...` or `- **Cross-cutting surfaces:** none`
 - `- **Feature complexity:** \`<one allowed value>\``
 - exactly one literal `## Success criteria` heading;
-- stable sequential criterion IDs under that heading: `- **SC1:** <criterion>`, `- **SC2:** <criterion>`, and so on.
+- stable sequential criterion IDs under that heading: `- **SC1:** <criterion>`, `- **SC2:** <criterion>`, and so on. Write each ID once: a criterion never cites another criterion's ID, because autopilot refuses such a spec.
 
 Do not place cross-cutting surfaces inside the owning-surface value. The finalized spec records exactly one `Feature complexity: mechanical | integration | design` field, selecting the one value that describes the feature as a whole.
 

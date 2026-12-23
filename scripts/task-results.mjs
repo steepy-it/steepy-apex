@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { readWorkPath, writeWorkPath, parseWorkPath } from './work-paths.mjs';
 import { observeSource, validateSourceObservation, changedSourcePaths, assertSourceContinuation, assertSourcePath } from './source-observation.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const VERSION = 2;
 const hash = (value) => createHash('sha256').update(value).digest('hex');
@@ -387,7 +387,7 @@ export function main(argv) {
   console.log(JSON.stringify(result));
   return result.status === 'BLOCKED' || result.status === 'NEEDS_CONTEXT' ? 1 : 0;
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+if (isDirectRun(import.meta.url)) {
   try { process.exitCode = main(process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

@@ -11,7 +11,6 @@ import {
   readSync,
 } from 'node:fs';
 import { join, dirname, relative, resolve, basename, sep, isAbsolute } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { bindProjectMount, PROJECT_MOUNTS } from './sanitize.mjs';
 import {
   countActiveClaudeImports,
@@ -22,6 +21,7 @@ import {
   renderProjectArtifact,
 } from './project-scaffold.mjs';
 import { RUN_DESCRIPTOR_PATH, ABANDON_INTENT_PATH, inspectAbandon, parseRunDescriptor, nextStepFor } from './inception-state.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 // A standard past this many lines is a candidate for the modular folder form
 // (a directory of smaller files instead of one long one). This is a `warn`, not
@@ -1503,6 +1503,6 @@ export function main(argv = process.argv.slice(2)) {
   return 1;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exit(main());
 }

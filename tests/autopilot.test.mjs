@@ -22,6 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { headlessCommand } from '../adapters/headless.mjs';
 import { bareModelMappingsForHarness } from '../adapters/model-mappings.mjs';
 import { collectHeadlessChannel } from '../scripts/cost-report.mjs';
+import { guardRule } from '../scripts/runner-launch.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, '..');
@@ -99,8 +100,7 @@ describe('headless command builder', () => {
         cmd: 'claude',
         args: [
           '-p', 'test prompt',
-          '--dangerously-skip-permissions',
-          '--allowedTools', headless.CLAUDE_ALLOWED_TOOLS.join(','),
+          '--permission-mode', 'auto',
           '--output-format', 'stream-json',
           '--verbose',
           '--forward-subagent-text',
@@ -119,21 +119,11 @@ describe('headless command builder', () => {
       });
     });
 
-    it('claude declares its tools explicitly — env-scrub hardening forces default mode on undeclared spawns', () => {
-      assert.ok(Object.isFrozen(headless.CLAUDE_ALLOWED_TOOLS), 'CLAUDE_ALLOWED_TOOLS must be frozen');
-      for (const tool of ['Task', 'Bash', 'Read', 'Edit', 'Write', 'Skill']) {
-        assert.ok(
-          headless.CLAUDE_ALLOWED_TOOLS.includes(tool),
-          `an unattended chain phase cannot run without ${tool}`,
-        );
-      }
-    });
-
     it('returns the complete Codex descriptor without an unverified native display-name flag', () => {
       const result = headless.headlessCommand('codex', 'test prompt', { displayName: 'steepy-plan-1' });
       assert.deepEqual(result, {
         cmd: 'codex',
-        args: ['exec', '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json', 'test prompt'],
+        args: ['exec', '--approve-for-me', '--color', 'never', '--json', 'test prompt'],
         protocol: 'jsonl',
         displayName: 'steepy-plan-1',
         capabilities: {
@@ -599,6 +589,21 @@ describe('autopilot conductor loop', () => {
         const without = autopilot.phasePrompt('plan', '/repo/spec.md', correlation);
         assert.doesNotMatch(without, /effort/);
         assert.equal(autopilot.phasePrompt('plan', '/repo/spec.md', { ...correlation, effort: 'low' }), `${without} ${sentence}`);
+      }
+    });
+
+    it('tells a guarded child how to handle a denied command, in both prompt forms', () => {
+      const identity = { runId: '12345678-1234-4234-8234-123456789abc', attempt: 1 };
+      for (const correlation of [identity, { ...identity, manifestPath: '.apex/work/tasks/topic/context/phase-plan-attempt-1.json' }]) {
+        const without = autopilot.phasePrompt('plan', '/repo/spec.md', correlation);
+        for (const harness of ['claude', 'codex']) {
+          const prompt = autopilot.phasePrompt('plan', '/repo/spec.md', { ...correlation, harness });
+          assert.equal(prompt, `${without} ${guardRule(harness)}`);
+          assert.match(prompt, /do not work around it/);
+          assert.match(prompt, /every subagent you launch/);
+        }
+        assert.match(autopilot.phasePrompt('plan', '/repo/spec.md', { ...correlation, harness: 'codex' }), /not a failed test/);
+        assert.equal(autopilot.phasePrompt('plan', '/repo/spec.md', { ...correlation, harness: 'opencode' }), without);
       }
     });
 
@@ -2463,7 +2468,7 @@ if (process.argv[2] === '--version') {
 
   describe('launch settings', () => {
     const codexList = readFileSync(join(here, 'fixtures', 'model-mappings', 'codex-debug-models.json'), 'utf8');
-    const helpText = 'Options:\n      --effort <LEVEL>\n';
+    const helpText = 'Options:\n      --effort <LEVEL>\n      --approve-for-me\n';
     const mechanicalPlan = '# Plan\n\n## Task 1\n\n- **Surface:** `scripts`\n- **Complexity:** `mechanical`\n- **Success criteria:** SC1\n';
     const userSentence = (level) => `The user chose effort \`${level}\` for this whole run (\`--effort\`): pass it at every subagent launch, unless the specialist's own file sets one.`;
     const routedLines = (run) => linesWith(statusOf(run), ' — MODEL_ROUTED — ');
@@ -2523,7 +2528,7 @@ echo "$1 $2" >> "${asked}"
 if [ "$1 $2" = "debug models" ]; then
   cat "${join(bin, 'models.json')}"
 else
-  printf '      --effort <LEVEL>\\n'
+  printf '      --effort <LEVEL>\\n      --approve-for-me\\n'
 fi
 `);
         chmodSync(join(bin, 'codex'), 0o755);
@@ -2605,7 +2610,7 @@ fi
     it('completes on a Codex whose exec has no --effort, recording effort=none', () => (
       withRun({ harness: 'codex' }, async (run, env, captures) => {
         const { code, err } = await drive(run, env, {
-          effort: 'xhigh', launchProbe: codexProbe({ help: 'Options:\n      --model <MODEL>\n' }).probe,
+          effort: 'xhigh', launchProbe: codexProbe({ help: 'Options:\n      --approve-for-me\n' }).probe,
         });
         assert.equal(code, 0, err);
         assert.deepEqual(flagValues(captures(), '--effort'), [null, null, null]);
@@ -2614,6 +2619,34 @@ fi
         for (const line of routed) {
           assert.match(line, / effort=none effort-reason="this codex exec has no --effort; it needs Codex 0\.180\.0 or later"$/);
         }
+      })
+    ));
+
+    it('stops before the first child on a Codex that cannot review approvals by itself', () => (
+      withRun({ harness: 'codex' }, async (run, env) => {
+        const { code } = await drive(run, env, { launchProbe: codexProbe({ help: 'Options:\n      --effort <LEVEL>\n' }).probe });
+        assert.equal(code, 1);
+        assert.match(statusOf(run), / — HALTED — this codex exec has no --approve-for-me; update Codex$/m);
+        assert.equal(linesWith(statusOf(run), ' — SPAWNED — ').length, 0, statusOf(run));
+      })
+    ));
+
+    it('names the refused tools when a child stops', () => (
+      withRun({}, async (run, env) => {
+        const events = [
+          { type: 'system', subtype: 'init', session_id: 's1' },
+          { type: 'result', subtype: 'success', session_id: 's1', result: 'stopped', permission_denials: [
+            { tool_name: 'Bash', tool_input: { command: 'SECRET-COMMAND' } }, { tool_name: 'Bash' }, { tool_name: 'Write' },
+          ] },
+        ];
+        const script = `for (const event of ${JSON.stringify(events)}) console.log(JSON.stringify(event)); process.exitCode = 1;`;
+        const { code } = await drive(run, env, {
+          commandFor: (...input) => ({ ...headlessCommand(...input), cmd: process.execPath, args: ['-e', script] }),
+        });
+        assert.equal(code, 1);
+        const [halted] = linesWith(statusOf(run), ' — HALTED — ');
+        assert.match(halted, /child exited 1; .* — permission denied to Bash, Write$/);
+        assert.doesNotMatch(statusOf(run), /SECRET-COMMAND/);
       })
     ));
 
@@ -4545,6 +4578,9 @@ fi
     refusesRawSpec('an empty blast-radius policy', specText({ blastRadius: '' }), /blast-radius/);
     refusesRawSpec('a case-drifted harness id', specText({ harness: 'Claude' }), /Claude/);
     refusesRawSpec('a non-numeric budget', specText({ budget: 'soon' }), /budget/);
+    refusesRawSpec('a criterion that cites another criterion ID', specText().replace('without the full spec body.', 'without the full spec body, as in SC1.'), /duplicate success-criterion ID 'SC1'.*must not cite another/);
+    refusesRawSpec('success criteria out of sequence', specText().replace('2. SC2', '2. SC3'), /strictly sequential/);
+    refusesRawSpec('a spec without success criteria', specText().replace('## Success criteria', '## Goals'), /exactly one '## Success criteria' heading/);
   });
 
   // Task-4 work-path security confinement: every work-path site routes through

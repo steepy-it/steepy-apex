@@ -38,7 +38,7 @@ import { readWorkPath, writeWorkPath } from '../scripts/work-paths.mjs';
 import { parseWorkflowJsonl, reduceWorkflowJsonl } from '../scripts/workflow-state.mjs';
 import { headlessCommand } from '../adapters/headless.mjs';
 import { bareModelMappingsForHarness } from '../adapters/model-mappings.mjs';
-import { resolveRunnerLaunch } from '../scripts/runner-launch.mjs';
+import { guardRule, resolveRunnerLaunch } from '../scripts/runner-launch.mjs';
 
 const GOAL_PATH = '.apex/work/loops/2026-09-03-demo-loop/goal.md';
 const LEDGER_PATH = '.apex/work/loops/2026-09-03-demo-loop/ledger.md';
@@ -3935,7 +3935,7 @@ const CODEX_LIST = readFileSync(
 );
 
 // A probe that answers like Codex and records what was asked.
-function codexProbe({ list = { status: 0, stdout: CODEX_LIST }, help = '      --effort <LEVEL>\n' } = {}) {
+function codexProbe({ list = { status: 0, stdout: CODEX_LIST }, help = '      --effort <LEVEL>\n      --approve-for-me\n' } = {}) {
   const asked = [];
   const probe = (command, args) => {
     asked.push([command, ...args].join(' '));
@@ -4059,6 +4059,53 @@ test('launch settings: the CLI refuses a wrong --effort before any probe', async
   assert.deepEqual(asked, []);
 });
 
+test('launch settings: a Codex without automatic approval review is refused before the controller starts', async () => {
+  const result = await drive(runArgs('.', 'codex'), {
+    launchProbe: codexProbe({ help: '      --effort <LEVEL>\n' }).probe,
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.err, /\nloop-engineer: refusing to run: this codex exec has no --approve-for-me; update Codex\n$/u);
+});
+
+test('permissions: every guarded child gets the rule, and a refusal reaches the stop reason', async () => {
+  const { runner } = cliDependencies();
+  assert.equal(runner.descriptor('codex', 'Implement.', { modelTier: 'standard' }).args.at(-1),
+    `Implement.\n\n${guardRule('codex')}`);
+  assert.equal(runner.descriptor('claude', 'Implement.', { modelTier: 'standard' }).args[1],
+    `Implement.\n\n${guardRule('claude')}`);
+  assert.equal(runner.descriptor('opencode', 'Implement.', { modelTier: 'standard' }).args.at(-1), 'Implement.');
+
+  const repo = fixture();
+  try {
+    const name = `run-${RUN_ID}-attempt-1`;
+    const silent = { write() { return true; } };
+    const script = "console.log(JSON.stringify({type:'result',subtype:'success',session_id:'s',result:'x',permission_denials:[{tool_name:'Bash'}]}));";
+    const child = await runStreamingHeadlessDescriptor({ cmd: process.execPath, args: ['-e', script] }, 'claude', repo, {
+      rawPath: `.apex/work/loops/2026-09-03-demo-loop/${name}.raw.jsonl`,
+      readablePath: `.apex/work/loops/2026-09-03-demo-loop/${name}.log`,
+      liveStdout: silent, liveStderr: silent,
+    });
+    assert.equal(child.permissionNote, 'permission denied to Bash');
+  } finally {
+    rmSync(repo, { recursive: true, force: true });
+  }
+
+  const halted = fixture();
+  try {
+    writeWorkPath(halted, GOAL_PATH, goalText({ budget: '2' }), { expect: 'goal', family: 'goal' });
+    const deps = executionDependencies({
+      repoRoot: halted, verifierResults: [{ status: 1, stdout: 'red\n', stderr: '' }], runnerStatuses: ['BLOCKED'],
+    });
+    const { run } = deps.options.runner;
+    deps.options.runner.run = (...input) => ({ ...run(...input), permissionNote: 'permission denied to Bash' });
+    await runLoopController(GOAL_PATH, deps.options);
+    const events = parseWorkflowJsonl(readWorkPath(halted, EVENTS_PATH, { family: 'events' }));
+    assert.equal(events.at(-1).reason, 'implementer returned BLOCKED — permission denied to Bash');
+  } finally {
+    rmSync(halted, { recursive: true, force: true });
+  }
+});
+
 test('launch settings: a run says its models and effort on stderr before the controller starts', async () => {
   // No goal file, so the controller stops right after the line.
   const repo = fixture();
@@ -4069,7 +4116,7 @@ test('launch settings: a run says its models and effort on stderr before the con
     const degraded = `loop-engineer: models cheap=${table.cheap} (table) standard=${table.standard} (table) `
       + `most-capable=${table['most-capable']} (table); effort none; codex debug models failed (exit 1); `
       + 'this codex exec has no --effort; it needs Codex 0.180.0 or later';
-    const older = codexProbe({ list: { status: 1, stdout: '' }, help: 'Options:\n' });
+    const older = codexProbe({ list: { status: 1, stdout: '' }, help: 'Options:\n      --approve-for-me\n' });
     for (const [args, probe, line] of [
       [runArgs(repo, 'codex'), codexProbe().probe, `${listed}by tier`],
       [runArgs(repo, 'codex', '--effort', 'max'), codexProbe().probe, `${listed}max`],
@@ -4113,7 +4160,7 @@ if (args[0] === 'debug') {
   process.stdout.write(${JSON.stringify(CODEX_LIST)});
 } else if (args.includes('--help')) {
   fs.appendFileSync(${JSON.stringify(asked)}, args.join(' ') + '\\n');
-  console.log('      --effort <LEVEL>');
+  console.log('      --effort <LEVEL>\\n      --approve-for-me');
 } else {
   fs.appendFileSync(${JSON.stringify(asked)}, args.slice(0, -1).join(' ') + '\\n');
   const report = /Write the full review to (\\S+), then/.exec(args.at(-1))[1];
@@ -4149,7 +4196,7 @@ if (args[0] === 'debug') {
     assert.equal(review.modelSourceReason, null);
     assert.equal(review.effort, 'medium');
     assert.deepEqual(readFileSync(asked, 'utf8').trim().split('\n').sort(), [
-      '--model gpt-7-sol exec --effort medium --dangerously-bypass-approvals-and-sandbox --color never --json',
+      '--model gpt-7-sol exec --effort medium --approve-for-me --color never --json',
       'debug models',
       'exec --help',
     ]);

@@ -157,7 +157,9 @@ value, drive mode says *who pushes the button between phases*. Gear 3 only:
   4: the blast radius (dedicated branch, never push, never bump/PR) is a declared trust
   policy, not a sandbox — the conductor mechanically enforces only the branch guard
   (re-checked before every phase) and a clean working tree at fresh-run start; no-push
-  and stop-before-PR ride the contract into each full-permission child's prompt.
+  and stop-before-PR ride the contract into each child's prompt. The harness's own permission
+  checks stay on in every child (Claude Code auto mode, Codex sandbox with automatic review):
+  never add a launch flag that turns them off, even as an option.
   Morning-after review included.
 
   One Gear 3 conductor owns one physical checkout at a time. Parallel runs use distinct Git

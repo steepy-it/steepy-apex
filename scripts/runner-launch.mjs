@@ -2,6 +2,7 @@
 // probe of a harness command and, from it, the Codex model and effort choice.
 import { spawn } from 'node:child_process';
 
+import { CODEX_GUARD_OPTION } from '../adapters/headless.mjs';
 import { EFFORT_LEVELS, selectCodexTierModels } from '../adapters/model-mappings.mjs';
 
 export function boundedProbe(command, args, { cwd, timeoutMs, maxBuffer }) {
@@ -91,11 +92,38 @@ function listFailure(result) {
   return `${command} failed (exit ${result.status})`;
 }
 
+const GUARD_OPTION = new RegExp(`(?:^|\\s)${CODEX_GUARD_OPTION}\\b`, 'm');
+const NO_GUARD_REASON = `this codex exec has no ${CODEX_GUARD_OPTION}; update Codex`;
+
+const DENIED_COMMAND_RULE = 'If a command is denied for good, do not work around it: go on when the work does not need it, otherwise stop and name the denied command as the reason.';
+const GUARD_RULES = Object.freeze({
+  claude: `An automatic reviewer checks your commands; nobody can answer a permission question. ${DENIED_COMMAND_RULE} Give this rule to every subagent you launch.`,
+  codex: `Your commands run in a sandbox: no network, no local servers, limited writes. When it stops a command the work needs, request approval to run that same command outside it; the review is automatic and asks nobody. A command the sandbox stopped is not a failed test: never change code because of it. ${DENIED_COMMAND_RULE} Give this rule to every subagent you launch.`,
+});
+
+// What a child must know about the guard it runs under; null where there is none.
+export function guardRule(harness) {
+  return Object.hasOwn(GUARD_RULES, harness) ? GUARD_RULES[harness] : null;
+}
+
+// Collects the tools one child was refused, so a stop reason can name them.
+// Only Claude Code reports refusals in its events.
+export function createPermissionObserver() {
+  const denied = new Set();
+  return Object.freeze({
+    observe(envelope) {
+      for (const tool of envelope?.metadata?.deniedTools ?? []) denied.add(tool);
+    },
+    summary: () => (denied.size === 0 ? null : `permission denied to ${[...denied].join(', ')}`),
+  });
+}
+
 // What a run needs before its first child. `effort` is what headlessCommand
 // takes: undefined for the tier's own, a level for the user's option, null for none.
+// `refusal` is why the run must not start, or null.
 export async function resolveRunnerLaunch(harness, { cwd, effort, probe = boundedProbe }) {
   assertRunnerEffort(harness, effort);
-  if (harness !== 'codex') return Object.freeze({ effort, effortReason: null });
+  if (harness !== 'codex') return Object.freeze({ effort, effortReason: null, refusal: null });
 
   // A probe that fails in any way costs the run its list, never the run.
   const ask = async (args, limits) => {
@@ -116,5 +144,7 @@ export async function resolveRunnerLaunch(harness, { cwd, effort, probe = bounde
     modelSources: sources,
     effort: takesEffort ? effort : null,
     effortReason: takesEffort ? null : NO_EFFORT_REASON,
+    // Only a help text that was read can prove the option is missing.
+    refusal: succeeded(help) && !GUARD_OPTION.test(help.stdout) ? NO_GUARD_REASON : null,
   });
 }

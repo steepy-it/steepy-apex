@@ -22,7 +22,6 @@ import {
   writeSync,
 } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
 import { assertSafeLine, assertSafeRelPath } from './sanitize.mjs';
@@ -31,6 +30,7 @@ import { RUN_CHILDREN_V2, validateSnapshotScope, ABANDON_INTENT_SCHEMA_V2, ABAND
 import { observeApplication, applicationIdentity, applicationChanges, withApplicationSnapshotLease } from './inception-snapshot.mjs';
 import { withProjectScaffoldLock } from './project-scaffold.mjs';
 import { verifyGovernance as verifyCanonicalGovernance } from './inception-governance.mjs';
+import { isDirectRun } from './direct-run.mjs';
 export { RUN_SCHEMA_V2, createRunDescriptorV2 } from './inception-protocol.mjs';
 
 export const INCEPTION_AREA = '.apex/inception';
@@ -2519,4 +2519,4 @@ export function main(argv = process.argv.slice(2)) {
   return exitCode;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exit(main());
+if (isDirectRun(import.meta.url)) process.exit(main());

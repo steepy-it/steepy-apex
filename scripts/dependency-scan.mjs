@@ -23,7 +23,6 @@ import {
 import { tmpdir } from 'node:os';
 import { delimiter, isAbsolute, join, resolve } from 'node:path';
 import { basename, dirname, join as joinPosix } from 'node:path/posix';
-import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   assertTimingMs,
@@ -32,6 +31,7 @@ import {
 } from './process-group.mjs';
 import { observeSource } from './source-observation.mjs';
 import { mkdirWorkPath, parseWorkPath, writeWorkPath } from './work-paths.mjs';
+import { isDirectRun } from './direct-run.mjs';
 
 const GIT_MAX_BUFFER = 128 * 1024 * 1024;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -1520,6 +1520,6 @@ export async function main(argv = process.argv.slice(2)) {
   }
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = await main();
 }

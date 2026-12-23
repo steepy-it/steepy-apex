@@ -18,7 +18,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, isAbsolute, relative, sep as pathSep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  CLAUDE_ALLOWED_TOOLS, CODEX_MODEL_MAPPING_SOURCE, headlessCommand,
+  CODEX_MODEL_MAPPING_SOURCE, headlessCommand, SUPPORTED_HARNESSES,
 } from '../adapters/headless.mjs';
 import { sessionStoreDescriptor } from '../adapters/session-store.mjs';
 import { captureWarnings, createOpencodeHost, modelRef } from './support/opencode-host.mjs';
@@ -1985,6 +1985,18 @@ describe('headless adapter model-tier routing', () => {
     assert.equal(descriptor.args.at(-1), 'phase-controller');
   });
 
+  it('never turns a guard off and never allows a whole tool in advance', () => {
+    for (const harness of SUPPORTED_HARNESSES) {
+      for (const tier of tiers) {
+        const { args } = descriptorFor(harness, tier);
+        assert.deepEqual(
+          args.filter((arg) => /dangerously|bypass|yolo|danger-full-access|allowed-?tools/i.test(arg)),
+          [], `${harness} ${tier}: ${args.join(' ')}`,
+        );
+      }
+    }
+  });
+
   it('pins the Claude agentIdentity capability as yes on the adapter surface', () => {
     const descriptor = headlessCommand('claude', prompt, { displayName: 'phase-controller' });
     assert.equal(descriptor.capabilities.agentIdentity, 'yes');
@@ -1999,8 +2011,7 @@ describe('headless adapter model-tier routing', () => {
       assert.equal(descriptor.degradationReason, undefined);
       assert.deepEqual(descriptor.args, [
         '-p', prompt,
-        '--dangerously-skip-permissions',
-        '--allowedTools', CLAUDE_ALLOWED_TOOLS.join(','),
+        '--permission-mode', 'auto',
         '--output-format', 'stream-json',
         '--verbose',
         '--forward-subagent-text',
@@ -2019,7 +2030,7 @@ describe('headless adapter model-tier routing', () => {
       assert.equal(descriptor.degradationReason, undefined);
       assert.deepEqual(descriptor.args, [
         '--model', codexModels[index], 'exec', '--effort', efforts[index],
-        '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json', prompt,
+        '--approve-for-me', '--color', 'never', '--json', prompt,
       ]);
       assert.equal(descriptor.effort, efforts[index]);
     });
@@ -2075,7 +2086,7 @@ describe('headless adapter model-tier routing', () => {
       }
     }
     assert.deepEqual(headlessCommand('codex', prompt).args, [
-      'exec', '--dangerously-bypass-approvals-and-sandbox', '--color', 'never', '--json', prompt,
+      'exec', '--approve-for-me', '--color', 'never', '--json', prompt,
     ]);
   });
 
@@ -2550,9 +2561,12 @@ describe('Antigravity package', () => {
     const claude = readJson('.claude-plugin/plugin.json');
     assert.deepEqual(Object.keys(manifest).sort(), [
       'author', 'description', 'displayName', 'homepage', 'keywords', 'license',
-      'logo', 'name', 'repository', 'skills', 'version',
+      'logo', 'name', 'repository', 'skills', 'suggestedPrompts', 'version',
     ]);
     assert.equal(Object.hasOwn(manifest, '$schema'), false);
+    // The Antigravity manifest takes at most three starter prompts.
+    assert.ok(manifest.suggestedPrompts.length >= 1 && manifest.suggestedPrompts.length <= 3);
+    for (const prompt of manifest.suggestedPrompts) assert.match(prompt, /\S/);
     for (const key of ['name', 'version', 'description', 'homepage', 'repository', 'license', 'keywords']) {
       assert.deepEqual(manifest[key], claude[key], `${key} must equal the Claude manifest`);
     }
