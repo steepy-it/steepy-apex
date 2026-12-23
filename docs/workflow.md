@@ -84,7 +84,7 @@ not a guarantee that every model is available to every account or host.
 | Harness | How Steepy applies model selection |
 |---|---|
 | Claude Code and Codex | The deterministic runners pass the tier’s model and effort explicitly. Claude Code gets its family name (`haiku`, `sonnet`, `opus`). Codex ids come from Codex’s own model list, with the shipped id as fallback. A Codex older than 0.180.0 runs without the effort, also one you chose with `--effort`. In interactive workflows, skills request explicit subagent model and effort selection where the host supports it. |
-| OpenCode | Interactive tier agents require a configured model pinned to a mapped provider. Headless selection requires an injected verified mapping; without one, selection falls back to the session model and reports that limitation. |
+| OpenCode | Interactive tier agents follow the session’s model: they are available when its provider is a mapped one. Headless selection requires an injected verified mapping; without one, selection falls back to the session model and reports that limitation. |
 | Pi, DeepSeek Harness, and Antigravity CLI | The current Steepy adapters use the session model and record that limitation; they do not provide per-task model switching or deterministic Gear-3/4 runners. |
 
 Selection stays within the configured provider; Steepy does not automatically shop across

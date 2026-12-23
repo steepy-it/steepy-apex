@@ -2300,7 +2300,9 @@ export async function runLoopController(goalPath, options = {}) {
       }
       const changedPaths = options.git.changedPaths(repoRoot)
         .map((path) => safeRepoPath(path, 'Git changed path'));
-      if (!samePathSet(changedPaths, envelope.changedPaths)) {
+      // An agent may omit the space after a comma. A path can also contain one, so try both readings.
+      if (!samePathSet(changedPaths, envelope.changedPaths)
+        && !samePathSet(changedPaths, envelope.changedPaths.flatMap((path) => path.split(',')))) {
         return reconciliationHalt('child changed-paths do not match the controller Git observation');
       }
       const attemptSnapshot = captureGitSnapshot(repoRoot, options.git);
@@ -2412,7 +2414,12 @@ function createTerminalResponseCorrelator(harness, maxBytes = TERMINAL_RESPONSE_
         return;
       }
       if (harness === 'opencode') {
-        if (event.type === 'text' && typeof event.part?.text === 'string' && completions === 0) {
+        // A run that waits for background subagents ends its turn more than once:
+        // the answer is the last turn's, and a turn left open voids it.
+        if (event.type === 'step_start' && completions > 0) {
+          lastMessage = '';
+          completions = 0;
+        } else if (event.type === 'text' && typeof event.part?.text === 'string' && completions === 0) {
           retain(event.part.text);
         } else if (event.type === 'step_finish' && event.part?.reason === 'stop') {
           terminalMessage = lastMessage;

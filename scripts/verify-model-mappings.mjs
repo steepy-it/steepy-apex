@@ -322,7 +322,8 @@ function allUnknown(harness, entries, reason) {
 }
 
 function liveCatalogText() {
-  const run = spawnSync('opencode', ['models'], { encoding: 'utf8', timeout: LIVE_TIMEOUT_MS });
+  // `--standalone`: a plain `opencode models` starts the background service and leaves it running.
+  const run = spawnSync('opencode', ['--standalone', 'models'], { encoding: 'utf8', timeout: LIVE_TIMEOUT_MS });
   if (run.error || run.status !== 0 || !run.stdout) return null;
   return run.stdout;
 }

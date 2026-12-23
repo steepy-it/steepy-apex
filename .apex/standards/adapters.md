@@ -73,12 +73,13 @@ Adapters declare configured host wiring, not a timeless host-runtime guarantee. 
   and are capped at 1 MiB both before and during reading. `O_NOFOLLOW` and `O_NONBLOCK` narrow
   replacement/FIFO hazards where the host OS provides them; Node exposes no portable `openat`
   ancestor walk, so this is a best-effort same-process TOCTOU boundary, not a race-free sandbox.
-  Invalid discovery emits at most eight optional host-log warnings per config pass, each capped
-  at 256 characters; missing or rejecting logging remains fail-open.
-- OpenCode transform ownership is the adapter's identity of the exact injected part in the
-  current live `output.messages` projection. User-visible marker text is never ownership
-  evidence: a repeated transform of the same projection stays idempotent, while a fresh host
-  projection receives a fresh adapter-owned bootstrap part.
+  Invalid discovery emits at most eight distinct warnings per plugin load, 256 characters each,
+  on stderr only: a private OpenCode server reports its address on stdout.
+- The OpenCode adapter targets the OpenCode 2 plugin API only. Every callback is wrapped
+  fail-open: a rejecting hook fails the user's turn, a throwing transform disables the plugin.
+  Transforms stay synchronous, because the host replays them on every registry rebuild.
+- OpenCode bootstrap ownership is the identity of the exact part injected in a `context` request,
+  never marker text: idempotent on one request, a fresh identical part in each new one.
 - Pi bootstrap provenance is an entry with `type: custom_message` and the adapter's exact
   `customType`, matching the entry Pi persists for `sendMessage`. Generic `custom` state,
   user/evidence content, and marker-bearing messages owned by another extension never suppress
@@ -119,10 +120,9 @@ Adapters declare configured host wiring, not a timeless host-runtime guarantee. 
   haiku under the anthropic provider. Claude Code keeps its own haiku, sonnet and opus aliases
   in a separate row with its own provenance, so it follows the newest model on each Claude
   provider.
-- Interactive-path tier resolution requires config-time provider knowledge — a pinned
-  `config.model` whose provider prefix selects the shared table; without a mapped pin,
-  nothing tier-related registers and dispatch degrades to the session model, declared as
-  such.
+- Interactive-path tiers follow the dispatching session's provider; an unmapped one registers
+  none and dispatch degrades to the declared session model. The sessions of a folder share one
+  registry: re-align it before each dispatch, parallel ones included, never for a subagent's steps.
 - Registered hub surface agents are agent-static — each runs at its frontmatter tier;
   the `steepy-<tier>` trio is the per-dispatch tier choice. When the effective task tier
   differs from a registered agent's tier, dispatch degrades to the matching

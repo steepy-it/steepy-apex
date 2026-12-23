@@ -330,15 +330,21 @@ function finalAssistantResponse(harness, stdout) {
   }
   if (harness === 'opencode') {
     if (events.some((event) => event.type === 'error')) return null;
-    const completions = events
-      .map((event, index) => ({ event, index }))
-      .filter(({ event }) => event.type === 'step_finish' && event.part?.reason === 'stop');
-    if (completions.length !== 1) return null;
-    const completedAt = completions[0].index;
-    const messages = events.slice(0, completedAt).filter((event) => (
-      event.type === 'text' && typeof event.part?.text === 'string'
-    ));
-    return messages.at(-1)?.part.text ?? null;
+    // A run that waits for background subagents ends its turn more than once:
+    // the answer is the last turn's, and a turn left open voids it.
+    let message = null;
+    let completions = 0;
+    for (const event of events) {
+      if (event.type === 'step_start' && completions > 0) {
+        message = null;
+        completions = 0;
+      } else if (event.type === 'text' && typeof event.part?.text === 'string' && completions === 0) {
+        message = event.part.text;
+      } else if (event.type === 'step_finish' && event.part?.reason === 'stop') {
+        completions += 1;
+      }
+    }
+    return completions === 1 ? message : null;
   }
   return null;
 }
