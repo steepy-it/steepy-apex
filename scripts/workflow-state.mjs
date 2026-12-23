@@ -1,3 +1,5 @@
+import { EFFORT_LEVELS } from '../adapters/model-mappings.mjs';
+
 export const WORKFLOW_EVENT_SCHEMA_VERSION = 1;
 
 export const WORKFLOW_EVENT_NAMES = Object.freeze([
@@ -70,12 +72,12 @@ const EVENT_OPTIONAL_FIELDS = Object.freeze({
   CHILD_COMPLETED: Object.freeze([
     'changedPaths', 'diffPath', 'diffDigest', 'snapshotDigest',
     'modelTier', 'modelSelection', 'resolvedModel', 'degradationReason',
-    'observabilityDegraded',
+    'effort', 'modelSource', 'modelSourceReason', 'observabilityDegraded',
   ]),
   REVIEW_COMPLETED: Object.freeze([
     'review', 'attempt', 'diffPath', 'diffDigest', 'reportPath', 'reportDigest',
     'modelTier', 'modelSelection', 'resolvedModel', 'degradationReason',
-    'observabilityDegraded',
+    'effort', 'modelSource', 'modelSourceReason', 'observabilityDegraded',
   ]),
   TERMINAL_RECORDED: Object.freeze([
     'diffPath', 'diffDigest', 'head', 'snapshotDigest',
@@ -90,6 +92,8 @@ const VERDICT_SET = new Set(VERIFIER_VERDICTS);
 const TERMINAL_OUTCOME_SET = new Set(CLEAN_TERMINAL_OUTCOMES);
 const MODEL_TIER_SET = new Set(['cheap', 'standard', 'most-capable']);
 const MODEL_SELECTION_SET = new Set(['applied', 'degraded']);
+const EFFORT_SET = new Set(EFFORT_LEVELS);
+const MODEL_SOURCE_SET = new Set(['codex-list', 'table']);
 
 export class WorkflowStateError extends Error {
   constructor(code, message) {
@@ -149,6 +153,23 @@ function assertModelRouting(candidate) {
       fail('INVALID_MODEL_ROUTING', 'degraded model selection requires null resolvedModel');
     }
     assertNonEmptyLine(candidate.degradationReason, 'degradationReason');
+  }
+}
+
+function assertLaunchEvidence(candidate) {
+  // A null effort says the child got none.
+  if (Object.hasOwn(candidate, 'effort') && candidate.effort !== null) {
+    assertOneOf(candidate.effort, EFFORT_SET, 'effort');
+  }
+  if (Object.hasOwn(candidate, 'modelSource') !== Object.hasOwn(candidate, 'modelSourceReason')) {
+    fail('MISSING_FIELD', 'model source evidence fields must be supplied together');
+  }
+  if (!Object.hasOwn(candidate, 'modelSource')) return;
+  assertOneOf(candidate.modelSource, MODEL_SOURCE_SET, 'modelSource');
+  if (candidate.modelSource === 'table') {
+    assertNonEmptyLine(candidate.modelSourceReason, 'modelSourceReason');
+  } else if (candidate.modelSourceReason !== null) {
+    fail('INVALID_MODEL_ROUTING', 'codex-list model source requires null modelSourceReason');
   }
 }
 
@@ -453,7 +474,10 @@ export function validateWorkflowEvent(candidate) {
           }
         }
       }
-      if (candidate.event === 'CHILD_COMPLETED') assertModelRouting(candidate);
+      if (candidate.event === 'CHILD_COMPLETED') {
+        assertModelRouting(candidate);
+        assertLaunchEvidence(candidate);
+      }
       assertOptionalObservability(candidate);
       break;
     case 'BLAST_RADIUS_CHECKED':
@@ -504,6 +528,7 @@ export function validateWorkflowEvent(candidate) {
         }
       }
       assertModelRouting(candidate);
+      assertLaunchEvidence(candidate);
       assertOptionalObservability(candidate);
       break;
     case 'TERMINAL_RECORDED':

@@ -1289,3 +1289,31 @@ test('review completion binds its own immutable review-correlated evidence witho
   assert.equal(state.review.diffDigest, '4'.repeat(64));
   assert.equal(WORKFLOW_EVENT_NAMES.length, 13);
 });
+
+test('launch evidence is optional, closed, and paired on child and review completion', () => {
+  const events = [['CHILD_COMPLETED', { attempt: 1 }], ['REVIEW_COMPLETED', { approved: true }]];
+  for (const [name, fields] of events) {
+    const check = (launch) => validateWorkflowEvent(envelope(name, { ...fields, ...launch }));
+    for (const launch of [
+      {},
+      { effort: null },
+      ...['low', 'medium', 'high', 'xhigh', 'max'].map((effort) => ({ effort })),
+      { modelSource: 'codex-list', modelSourceReason: null },
+      { effort: 'high', modelSource: 'table', modelSourceReason: 'codex debug models timed out' },
+    ]) {
+      assert.doesNotThrow(() => check(launch), `${name} ${JSON.stringify(launch)}`);
+    }
+    for (const [launch, expected] of [
+      [{ effort: 'ultra' }, /effort must be one of/u],
+      [{ effort: '' }, /effort must be one of/u],
+      [{ modelSource: 'codex-list' }, /supplied together/u],
+      [{ modelSourceReason: null }, /supplied together/u],
+      [{ modelSource: 'guess', modelSourceReason: null }, /modelSource must be one of/u],
+      [{ modelSource: 'codex-list', modelSourceReason: 'late' }, /requires null modelSourceReason/u],
+      [{ modelSource: 'table', modelSourceReason: null }, /modelSourceReason must be a non-empty/u],
+      [{ modelSource: 'table', modelSourceReason: 'two\nlines' }, /modelSourceReason must be a non-empty/u],
+    ]) {
+      assert.throws(() => check(launch), expected, `${name} ${JSON.stringify(launch)}`);
+    }
+  }
+});
