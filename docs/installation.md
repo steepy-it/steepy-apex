@@ -295,7 +295,7 @@ Update the plugin in your harness, then run `check` in each repository it govern
   release changes the hook script, as v1.5.0 does, Codex skips the hook until you trust it again in
   `/hooks`.
 - **OpenCode:** change the tag in your `opencode.json` entry to the new release. Coming from
-  v1.5.1 or earlier, see [OpenCode 2](#to-the-first-release-after-v151-opencode-2) first.
+  v1.5.1 or earlier, see [OpenCode 2](#to-v160-opencode-2) first.
 - **Pi:** `pi update <source>` does not move a pinned tag. Remove the old source with
   `pi remove git:github.com/steepy-it/steepy-apex@<old-tag>`, then install the new one with
   `pi install git:github.com/steepy-it/steepy-apex@<new-tag>`.
@@ -308,7 +308,7 @@ Update the plugin in your harness, then run `check` in each repository it govern
 For a local checkout, check out the new tag in the checkout first. Then run the same update
 commands for Claude Code and Codex, or restart OpenCode and Pi.
 
-### To the first release after v1.5.1 (OpenCode 2)
+### To v1.6.0 (OpenCode 2)
 
 Only OpenCode users need to act. Upgrade OpenCode to version 2 first; on OpenCode 1, stay on v1.5.1.
 Then, in `opencode.json`:
