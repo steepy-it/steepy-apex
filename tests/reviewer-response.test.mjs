@@ -164,6 +164,16 @@ test('strict parser rejects wrong fields, paths, status, and extra prose', () =>
   }
 }));
 
+test('reviewer signals may be separated by a comma with or without one space', () => fixture(({ config, envelope }) => {
+  const parse = (signals) => parseReviewerResponse(envelope().replace('review:clean', signals), config);
+  for (const signals of ['review:clean, tests:green', 'review:clean,tests:green,criteria:all-met']) {
+    assert.equal(parse(signals).signals, signals);
+  }
+  for (const signals of ['review:clean tests:green', 'review:clean,,tests:green', 'review:clean,', ',review:clean', 'review:clean ,tests:green', 'review:clean;tests:green', 'review:clean,  tests:green']) {
+    assert.throws(() => parse(signals), /invalid reviewer signals/, signals);
+  }
+}));
+
 test('real CLI accepts stdin and resumes accepted evidence in a new process', () => fixture(({ root, state, config, put, report, envelope, record }) => {
   const script = new URL('../scripts/reviewer-response.mjs', import.meta.url).pathname;
   const call = (action, args = [], input = '') => JSON.parse(execFileSync(process.execPath, [script, '--repo-root', root, '--state', state, '--action', action, ...args], { input, encoding: 'utf8' }));

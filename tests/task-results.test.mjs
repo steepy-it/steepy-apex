@@ -101,6 +101,16 @@ for (const invalid of ['malformed', 'unknown-status', 'wrong-artifact', 'bad-sig
   }));
 }
 
+for (const [signals, expected] of [
+  ['tdd:red-green, tests:green', ['tdd:red-green', 'tests:green']], ['tdd:red-green,tests:green', ['tdd:red-green', 'tests:green']],
+  ['tdd:red-green tests:green', null], ['tdd:red-green,,tests:green', null], ['tdd:red-green,', null], ['tdd:red-green,tdd:red-green', null],
+]) test(`task signals "${signals}" are ${expected ? 'accepted' : 'refused'}`, () => fixture(({ root, put }) => {
+  beginTask(root, state, config); put(config.report, 'Done.');
+  const result = recordTaskResult(root, state, response.replace('tdd:red-green', signals));
+  assert.equal(result.accepted, expected !== null);
+  if (expected) assert.deepEqual(result.signals, expected);
+}));
+
 for (const stage of ['report.md', 'result.json']) test(`process interruption before ${stage} publication resumes the durable capture`, () => fixture(({ root, put }) => {
   beginTask(root, state, config); put(config.report, 'durable report');
   const script = `import fs from 'node:fs'; import {syncBuiltinESMExports} from 'node:module';

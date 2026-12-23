@@ -243,6 +243,23 @@ test('CLI: a hung `opencode models` shell-out times out to UNKNOWN instead of ha
   }
 });
 
+test('CLI: the live OpenCode catalog is read without starting the background service', () => {
+  const tdir = mkdtempSync(join(tmpdir(), 'steepy-verify-model-mappings-'));
+  try {
+    const fakeOpencode = join(tdir, 'opencode');
+    writeFileSync(fakeOpencode, '#!/bin/sh\n[ "$*" = "--standalone models" ] || exit 1\necho anthropic/claude-haiku-5-5\n');
+    chmodSync(fakeOpencode, 0o755);
+    const run = spawnSync(process.execPath, [scriptPath, '--harness', 'opencode'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${tdir}:${process.env.PATH}` },
+    });
+    assert.doesNotMatch(run.stdout, /catalog unreachable/);
+    assert.match(run.stdout, /anthropic/);
+  } finally {
+    rmSync(tdir, { recursive: true, force: true });
+  }
+});
+
 test('CLI: an unreadable explicit --catalog-file fails loudly instead of degrading', () => {
   const tdir = mkdtempSync(join(tmpdir(), 'steepy-verify-model-mappings-'));
   rmSync(tdir, { recursive: true, force: true });
