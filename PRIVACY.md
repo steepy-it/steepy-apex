@@ -3,6 +3,8 @@
 steepy-apex is a plugin that runs inside your AI coding agent, on your machine. steepy-it
 runs no server for it, so no data reaches steepy-it.
 
+steepy-it is Alessandro Petrini, an independent developer based in Italy.
+
 ## What steepy-apex does not collect
 
 - No telemetry, analytics, or crash reports.
