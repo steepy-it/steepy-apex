@@ -2,8 +2,9 @@
 
 steepy-apex installs natively in six harnesses ([Claude Code](https://code.claude.com/docs/en/overview), [Codex](https://developers.openai.com/codex), [OpenCode](https://opencode.ai), [Pi Coding Agent](https://github.com/earendil-works/pi), DeepSeek Harness, `dsh`, and [Antigravity CLI](https://antigravity.google/docs/), `agy`) from one shared package: a single canonical `skills/` tree plus thin per-harness adapters and manifests.
 
-steepy-apex installs from GitHub; it is not published on npm or in the Claude and Codex
-plugin directories.
+steepy-apex installs from GitHub. For the ChatGPT desktop app it is also in the
+[OpenAI plugin directory](https://chatgpt.com/plugins/plugins_6afcc704f4e48191972c4ba0ee13971c).
+It is not published on npm or in the Claude plugin directory.
 
 ## Requirements
 
@@ -63,9 +64,19 @@ codex plugin add steepy-apex@steepy-apex
 
 The checkout is itself a marketplace root (`.agents/plugins/marketplace.json` + `.codex-plugin/plugin.json` ship in the repo). Skills are invoked with `$<skill>` or picked automatically; run the `init` skill first.
 
-The end-of-turn hub check is a hook, and Codex skips it until you trust it: open `/hooks` in an
-interactive session, review the command, and trust it. `codex exec` skips an untrusted hook without
-a message (seen on Codex 0.174.0).
+**From the OpenAI plugin directory**, for the ChatGPT desktop app: open
+[Steepy Apex](https://chatgpt.com/plugins/plugins_6afcc704f4e48191972c4ba0ee13971c) and install it
+in the app. This version differs from the GitHub one in two ways:
+
+- It works only in local threads of the desktop app. In the Codex CLI, install from GitHub.
+- It has no end-of-turn hub check, because the directory does not accept hooks. Run the `check`
+  skill instead.
+
+Keep only one of the two versions installed: with both, Codex offers the skills of each.
+
+In the GitHub version, the end-of-turn hub check is a hook, and Codex skips it until you trust it:
+open `/hooks` in an interactive session, review the command, and trust it. `codex exec` skips an
+untrusted hook without a message (seen on Codex 0.174.0).
 
 ### OpenCode
 
@@ -294,7 +305,8 @@ Update the plugin in your harness, then run `check` in each repository it govern
   Marketplaces tab.
 - **Codex:** run `codex plugin marketplace upgrade steepy-apex`, then start a new session. When a
   release changes the hook script, as v1.5.0 does, Codex skips the hook until you trust it again in
-  `/hooks`.
+  `/hooks`. The OpenAI plugin directory gets a new release only after OpenAI has reviewed it, so it
+  can be behind GitHub.
 - **OpenCode:** change the tag in your `opencode.json` entry to the new release. Coming from
   v1.5.1 or earlier, see [OpenCode 2](#to-v160-opencode-2) first.
 - **Pi:** `pi update <source>` does not move a pinned tag. Remove the old source with

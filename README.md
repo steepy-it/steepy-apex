@@ -18,7 +18,7 @@
 
 The generated instructions send your agent to the hub before each task: your conventions, vocabulary, and which specialist agent owns each code area. Started through `/steepy-apex:brainstorm`, a fix the hub's rules already decide goes straight to an edit; a risky change goes through spec, plan, implement, and review.
 
-**Status:** actively developed since v1.0.0 (September 2026); see the [changelog](CHANGELOG.md). Install from GitHub; it is not on npm or in the Claude and Codex plugin directories. Requires **Node.js >= 24** and Git.
+**Status:** actively developed since v1.0.0 (September 2026); see the [changelog](CHANGELOG.md). Install from GitHub or, in the ChatGPT desktop app, from the [OpenAI plugin directory](https://chatgpt.com/plugins/plugins_6afcc704f4e48191972c4ba0ee13971c); it is not on npm or in the Claude plugin directory. Requires **Node.js >= 24** and Git.
 
 ## Why steepy-apex
 
@@ -48,6 +48,8 @@ codex plugin add steepy-apex@steepy-apex
 ```
 
 Start a new Codex session in your project and run the steepy-apex `init` skill (`$init`).
+
+In the ChatGPT desktop app you can install [Steepy Apex](https://chatgpt.com/plugins/plugins_6afcc704f4e48191972c4ba0ee13971c) from the plugin directory instead. That version [differs in two ways](docs/installation.md#codex).
 
 **OpenCode, Pi, DeepSeek Harness, and Antigravity CLI** install from a clone or a Git tag: follow [the installation guide](docs/installation.md). It also covers local checkouts, troubleshooting, and [upgrading an existing hub](docs/installation.md#upgrading-an-existing-hub).
 
