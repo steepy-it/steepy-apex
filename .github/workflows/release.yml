@@ -76,6 +76,8 @@ jobs:
       # Independently idempotent via `gh release view`, not the tag-existence check
       # above — this step always runs, so a stranded tag-without-Release (see note
       # above) gets its Release published on the very next run of this workflow.
+      # The Release carries the ZIP for the OpenAI plugin directory, built from its tag.
+      # OpenAI does not read GitHub: a maintainer uploads that ZIP by hand (RELEASE.md).
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -98,7 +100,10 @@ jobs:
             echo "Release v$V — see CHANGELOG.md" > "$NOTES_FILE"
           fi
 
-          gh release create "$TAG" --title "$TAG" --notes-file "$NOTES_FILE"
+          PACKAGE="$RUNNER_TEMP/steepy-apex-$V-openai.zip"
+          node scripts/build-openai-package.mjs --source "refs/tags/$TAG" --output "$PACKAGE"
+
+          gh release create "$TAG" --title "$TAG" --notes-file "$NOTES_FILE" "$PACKAGE"
 
       # Appends one payload commit per new version to the append-only
       # `claude-directory` branch that the Claude plugin directory tracks. The script

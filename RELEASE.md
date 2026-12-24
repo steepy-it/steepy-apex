@@ -143,15 +143,18 @@ push to main, but can publish only after tests, hub coherence, version and packa
 validation succeed. If tag `vX.Y.Z` for the current version doesn't exist yet, it creates and pushes
 it. It then independently creates the GitHub Release, with the body pulled from the
 matching `CHANGELOG.md` section via `scripts/extract-changelog.mjs` (falls back to a stock
-body if extraction fails). Last, it appends one Claude directory payload commit for a new
+body if extraction fails) and the ZIP for OpenAI attached (see
+[OpenAI directory update](#openai-directory-update)). Last, it appends one Claude directory payload commit for a new
 version to the `claude-directory` branch (see
 [Claude directory submission](#claude-directory-submission)). All three publication steps are
 idempotent.
 
 **Direct pushes to main.** A repo-local PreToolUse hook (`.claude/settings.json` →
-`scripts/push-version-guard.mjs`) blocks a `git push` on main for a known invalid version,
-an unchanged version, or a numeric downgrade relative to `origin/main`, and asks whether to
-bump patch/minor/major (default patch). Unrelated commands, other checked-out branches and
+`scripts/push-version-guard.mjs`) blocks a `git push` that updates main from a checkout of
+main for a known invalid version, an unchanged version, or a numeric downgrade relative to
+`origin/main`, and asks whether to bump patch/minor/major (default patch). It lets through a
+push of another branch or a tag, a branch deletion, a dry run, a push in another repository,
+and a command that only mentions a push. Unrelated commands, other checked-out branches and
 unavailable read/parse/Git context remain fail-open; known malformed version values do not.
 
 **Tag naming.** `vX.Y.Z` (e.g. `v0.2.0`), matching the current plugin version.
@@ -192,6 +195,32 @@ The Listing tab is read once, from the version the submission was created at. La
 update only the display name and short description. Links (`homepage`, `documentationUrl`,
 `supportUrl`, `privacyPolicyUrl`, `termsOfServiceUrl`) and `keywords` must already be in
 `.claude-plugin/plugin.json` when you create the submission.
+
+## OpenAI directory update
+
+The OpenAI plugin directory does not read GitHub: every version needs a ZIP uploaded by hand, a
+review by OpenAI, and a manual publication. The Release workflow builds that ZIP with
+`scripts/build-openai-package.mjs` and attaches it to the GitHub Release as
+`steepy-apex-X.Y.Z-openai.zip`.
+
+The ZIP is the tag's tree cut down to what the plugin needs, without hooks, which the directory
+refuses. The listing text and the publisher name are in the script. The release notes come from
+the version's `CHANGELOG.md` section.
+
+For each release:
+
+1. Download the ZIP from the GitHub Release.
+2. Open `platform.openai.com/plugins`, open Steepy Apex, and upload the ZIP.
+3. Wait for the checks, resolve any finding, and submit for review.
+4. After approval, select **Publish plugin**, then test the installed version.
+
+To build the same ZIP by hand:
+
+```sh
+node scripts/build-openai-package.mjs --source vX.Y.Z --output steepy-apex-X.Y.Z-openai.zip
+```
+
+Source: [OpenAI submission](https://developers.openai.com/plugins/deploy/submission), read on 2026-12-24.
 
 ## Public distribution checklist
 

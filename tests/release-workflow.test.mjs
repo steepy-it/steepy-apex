@@ -71,6 +71,19 @@ test('release.yml: creates the GitHub Release from extract-changelog.mjs output,
   assert.match(workflow, /GH_TOKEN:\s*\$\{\{\s*github\.token\s*\}\}/);
 });
 
+test('release.yml: a new GitHub Release carries the OpenAI package, built from its tag', () => {
+  const workflow = readWorkflow('.github/workflows/release.yml');
+
+  // One command creates the Release with the package, after the early exit for a Release
+  // that exists: an old Release is never given a package built later.
+  const exists = workflow.indexOf('already exists — nothing to do');
+  const build = workflow.indexOf('node scripts/build-openai-package.mjs --source "refs/tags/$TAG" --output "$PACKAGE"');
+  const create = workflow.indexOf('gh release create "$TAG" --title "$TAG" --notes-file "$NOTES_FILE" "$PACKAGE"');
+  assert.ok(exists > 0 && exists < build && build < create);
+  assert.match(workflow, /PACKAGE="\$RUNNER_TEMP\/steepy-apex-\$V-openai\.zip"/);
+  assert.doesNotMatch(workflow, /gh release upload/);
+});
+
 test('release.yml: tag creation and Release creation are independently idempotent (stranded-tag recovery)', () => {
   const workflow = readWorkflow('.github/workflows/release.yml');
 
