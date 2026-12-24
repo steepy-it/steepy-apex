@@ -13,3 +13,6 @@ docs/brand/
 
 # Local workflow artifacts must never enter release history.
 /.apex/work/
+
+# OpenAI directory package: attached to the GitHub Release, never committed
+steepy-apex-*-openai.zip

@@ -436,8 +436,8 @@ served verbatim to every harness; per-harness manifests and thin runtime adapter
 - Bump lands in-branch at PR time (review skill, human-confirmed) or on main via the
   push-guard prompt. Whoever bumps writes the `## vX.Y.Z (YYYY-MM-DD)` CHANGELOG section.
 - Enforcement: PreToolUse push guard (main), `Version gate` workflow (PRs, `no-release`
-  label opt-out), `Release` workflow (idempotent `vX.Y.Z` tag + GitHub Release + Claude
-  directory payload commit on merge).
+  label opt-out), `Release` workflow (idempotent `vX.Y.Z` tag + GitHub Release with the OpenAI
+  ZIP attached + Claude directory payload commit on merge).
 - **Claude directory payload:** the Claude plugin directory tracks the branch
   `claude-directory`, never `main`. Each new version appends one commit built by
   `scripts/publish-directory-branch.mjs`, parented on the previous payload commit and
@@ -451,6 +451,12 @@ served verbatim to every harness; per-harness manifests and thin runtime adapter
   submit with 0 Blocking and record each remaining hold with its reason. Repository and
   folder are fixed at submission, so this is hard to reverse. The listing's links and
   keywords are also read only once, from the version the submission was created at.
+- **OpenAI directory package:** the OpenAI directory does not read GitHub, so a branch like
+  `claude-directory` would have no reader. `scripts/build-openai-package.mjs` builds a ZIP from
+  the release tag and the `Release` workflow attaches it to the GitHub Release; a maintainer
+  uploads it by hand. The package is an allowlist, so a new top-level file reaches OpenAI only
+  when it is added there. It has no hooks, which that directory refuses. The listing text lives
+  in the script.
 - **No command hooks in the directory payload:** the directory refuses command hooks from
   organizations that are not Verified, and that status cannot be requested. So a directory
   install has no Stop hook: the workflow gates and `check` still run `validate-hub`, and a

@@ -108,6 +108,28 @@ test('shouldBlock: a command that merely contains "push" as a substring does not
   assert.equal(block, false);
 });
 
+test('shouldBlock: on main, only a push that updates main blocks', () => {
+  const versions = { branch: 'main', headVersion: '1.0.0', originVersion: '1.0.0' };
+  const updatesMain = [
+    'git push', 'git push origin', 'git push origin main', 'git push -u origin main', 'git push --force-with-lease',
+    'git push origin HEAD', 'git push origin +main', 'git push origin main:main', 'git push origin HEAD:refs/heads/main',
+    'git push origin feature main', 'git push --all', 'git push --mirror origin', 'git push --follow-tags',
+    'git push -o ci.skip', 'git push 2>&1 | tail -3', 'git push > out.log 2>&1', 'git push >/dev/null 2>&1',
+    'npm test && git push', 'git status; git push origin main', '(git push)', 'if git push; then echo ok; fi',
+    'git -c push.default=current push', 'git \\\n  push', 'GIT_TRACE=1 git push', 'time git push',
+    'git push origin "main"', "git commit -F - <<'E'\nnotes\nE\ngit push",
+  ];
+  const leavesMain = [
+    'git push origin --delete old-branch', 'git push -d origin old-branch', 'git push origin :old-branch',
+    'git push origin feature', 'git push -u origin feature/x', 'git push origin main:feature', 'git push origin v1.2.3',
+    'git push --tags', 'git push origin tag v1.2.3', 'git push --dry-run', 'git push -n origin main',
+    'echo "then run git push"', "grep -n 'git push' RELEASE.md", 'git commit -m "explain git push"',
+    "cat > notes.md <<'E'\nrun\ngit push\nE", 'ls # git push', 'git log --grep push', 'git stash push',
+  ];
+  for (const command of updatesMain) assert.equal(shouldBlock({ ...versions, command }).block, true, command);
+  for (const command of leavesMain) assert.equal(shouldBlock({ ...versions, command }).block, false, command);
+});
+
 // ---------------------------------------------------------------------------
 // Spawned-process tests — fixture git repos, stdin fixtures, exit codes.
 // ---------------------------------------------------------------------------
@@ -156,6 +178,28 @@ function makeGitFixture({ headVersion = '1.0.0', originVersion = headVersion, br
 }
 
 const pushInput = JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git push' } });
+
+test('spawned: the repository the push runs in decides, not the session directory', () => {
+  const main = makeGitFixture();
+  const feature = makeGitFixture({ branch: 'feature/x' });
+  const plain = mkdtempSync(join(tmpdir(), 'steepy-push-guard-other-'));
+  try {
+    sh(plain, ['init', '-q', '-b', 'main']);
+    mkdirSync(join(main, 'nested'));
+    const status = (command, cwd) => run(JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), cwd).status;
+    for (const other of [feature, plain]) {
+      assert.equal(status(`cd ${other} && git push`, main), 0);
+      assert.equal(status(`git -C ${other} push origin main`, main), 0);
+    }
+    assert.equal(status(`cd ${main} && git push`, feature), 2);
+    assert.equal(status(`git -C "${main}" push`, plain), 2);
+    assert.equal(status('cd nested && git push', main), 2);
+    assert.equal(status('git push', join(main, 'nested')), 2);
+    assert.equal(status('cd "$SOMEWHERE" && git push', main), 0, 'an unknown directory fails open');
+  } finally {
+    for (const dir of [main, feature, plain]) rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test('spawned: git push on main, unbumped -> exit 2, reason on stderr, nothing on stdout', () => {
   const dir = makeGitFixture({ headVersion: '1.0.0', originVersion: '1.0.0' });
